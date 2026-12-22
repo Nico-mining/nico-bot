@@ -1,96 +1,107 @@
-from flask import Flask
-import threading
-app = Flask(__name__)
-@app.route('/')
-def home():
-    return "Bot is alive"
-def run_web():
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
-import os, random, sqlite3, time
-threading.Thread(target=run_web, daemon=True).start()
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
+import os
+import random
+import sqlite3
+import time
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
 TOKEN = os.environ.get("BOT_TOKEN")
+ADMIN_ID = 123456789  # حط ايديك هون اذا بدك
 DB = "bot.db"
-COOLDOWN = 60
 
-def db():
-    c = sqlite3.connect(DB)
-    c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, balance REAL DEFAULT 0, last_mine INTEGER DEFAULT 0, ref INTEGER DEFAULT 0)")
-    c.commit()
-    return c
+# ===== قاعدة البيانات =====
+conn = sqlite3.connect(DB, check_same_thread=False)
+cur = conn.cursor()
+cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, username TEXT, balance REAL DEFAULT 0, referrals INTEGER DEFAULT 0, invited_by INTEGER)")
+cur.execute("CREATE TABLE IF NOT EXISTS pending (user_id INTEGER, type TEXT, amount REAL, proof TEXT)")
+conn.commit()
 
-def get_user(uid):
-    c = db()
-    r = c.execute("SELECT balance, last_mine FROM users WHERE id=?", (uid,)).fetchone()
-    if not r:
-        c.execute("INSERT INTO users (id) VALUES (?)", (uid,))
-        c.commit()
-        r = (0, 0)
-    c.close()
-    return r
+def get_user(user_id):
+    cur.execute("SELECT * FROM users WHERE user_id=?", (user_id,))
+    return cur.fetchone()
 
-def add_balance(uid, amount):
-    c = db()
-    c.execute("UPDATE users SET balance = balance + ? WHERE id=?", (amount, uid))
-    c.commit()
-    c.close()
+def add_user(user_id, username, invited_by=None):
+    if not get_user(user_id):
+        cur.execute("INSERT INTO users VALUES (?,?,?,?,?)", (user_id, username, 0, 0, invited_by))
+        if invited_by and get_user(invited_by):
+            cur.execute("UPDATE users SET referrals = referrals + 1, balance = balance + 5 WHERE user_id=?", (invited_by,))
+        conn.commit()
 
-def menu():
-    kb = [
-        [InlineKeyboardButton("⛏️ تعدين", callback_data="mine")],
-        [InlineKeyboardButton("💰 رصيدي", callback_data="balance"), InlineKeyboardButton("🏆 الترتيب", callback_data="top")],
-        [InlineKeyboardButton("💸 سحب", callback_data="withdraw")]
-    ]
-    return InlineKeyboardMarkup(kb)
+def main_keyboard(user_id):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("💰 رصيدي", callback_data="balance"), InlineKeyboardButton("👥 دعوة أصدقاء", callback_data="invite")],
+        [InlineKeyboardButton("⚡ شحن", callback_data="charge"), InlineKeyboardButton("💸 سحب", callback_data="withdraw")],
+        [InlineKeyboardButton("🛒 المتجر", callback_data="shop"), InlineKeyboardButton("📞 الدعم", callback_data="support")],
+    ])
 
+# ===== /start =====
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    get_user(uid)
+    user = update.effective_user
+    invited_by = None
     if context.args:
         try:
-            ref = int(context.args[0])
-            if ref != uid:
-                add_balance(ref, 50)
-        except: pass
-    await update.message.reply_text("👋 أهلاً فيك ببوت التعدين NICO!\n\n⛏️ عدن واجمع نقاط وحولها لأرباح\nكل تعدينة = نقاط عشوائية", reply_markup=menu())
+            invited_by = int(context.args[0])
+            if invited_by == user.id:
+                invited_by = None
+        except:
+            pass
 
-async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    await q.answer()
-    uid = q.from_user.id
-    bal, last = get_user(uid)
-    if q.data == "mine":
-        now = int(time.time())
-        if now - last < COOLDOWN:
-            await q.edit_message_text(f"⏳ انتظر {COOLDOWN - (now-last)} ثانية قبل التعدين التالي", reply_markup=menu())
-            return
-        reward = round(random.uniform(5, 25), 2)
-        c = db()
-        c.execute("UPDATE users SET balance=balance+?, last_mine=? WHERE id=?", (reward, now, uid))
-        c.commit()
-        c.close()
-        await q.edit_message_text(f"⛏️ عدنت وحصلت على +{reward} NICO!\n💰 رصيدك: {round(bal+reward,2)}", reply_markup=menu())
-    elif q.data == "balance":
-        await q.edit_message_text(f"💰 رصيدك: {round(bal,2)} NICO", reply_markup=menu())
-    elif q.data == "top":
-        c = db()
-        rows = c.execute("SELECT id, balance FROM users ORDER BY balance DESC LIMIT 5").fetchall()
-        c.close()
-        txt = "🏆 Top 5:\n"
-        for i, r in enumerate(rows, 1):
-            txt += f"{i}. {r[0]} - {round(r[1],2)}\n"
-        await q.edit_message_text(txt, reply_markup=menu())
-    elif q.data == "withdraw":
-        await q.edit_message_text("💸 للسحب راسل الأدمن: @Nico_mining", reply_markup=menu())
+    add_user(user.id, user.username or user.first_name, invited_by)
 
-def main():
-    import asyncio
+    text = (
+        "🖤  أهلاً فيك ببوت NICO | نيكو ✨\n\n"
+        "🔥 أفضل بوت لربح الرصيد\n"
+        "💎 ادعِ أصدقائك واربح على كل دعوة\n"
+        "⚡ شحن فوري وسحب سريع\n\n"
+        "اختر من القائمة بالأسفل 👇"
+    )
     try:
-        asyncio.set_event_loop(asyncio.new_event_loop())
-    except Exception:
-        pass
+        await update.message.reply_photo(
+            photo="https://i.ibb.co/0jQ7Z8v/nico.jpg",
+            caption=text,
+            reply_markup=main_keyboard(user.id)
+        )
+    except:
+        await update.message.reply_text(text, reply_markup=main_keyboard(user.id))
+
+# ===== الأزرار =====
+async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    user_id = query.from_user.id
+    data = query.data
+    u = get_user(user_id)
+
+    if data == "balance":
+        bal = u[2] if u else 0
+        ref = u[3] if u else 0
+        await query.message.reply_text(f"💰 رصيدك: {bal}$\n👥 دعواتك: {ref}", reply_markup=main_keyboard(user_id))
+
+    elif data == "invite":
+        link = f"https://t.me/{context.bot.username}?start={user_id}"
+        await query.message.reply_text(f"👥 رابط دعوتك:\n{link}\n\nعلى كل صديق بيدخل من رابطك بتربح 5$", reply_markup=main_keyboard(user_id))
+
+    elif data == "charge":
+        await query.message.reply_text("⚡ للشحن تواصل مع الدعم:\n@NicoSupport", reply_markup=main_keyboard(user_id))
+
+    elif data == "withdraw":
+        bal = u[2] if u else 0
+        if bal < 10:
+            await query.message.reply_text(f"❌ رصيدك {bal}$، الحد الأدنى للسحب 10$", reply_markup=main_keyboard(user_id))
+        else:
+            await query.message.reply_text("💸 ابعت رقم محفظتك للسحب، وسيتم التواصل معك.", reply_markup=main_keyboard(user_id))
+
+    elif data == "shop":
+        await query.message.reply_text("🛒 المتجر قريباً...", reply_markup=main_keyboard(user_id))
+
+    elif data == "support":
+        await query.message.reply_text("📞 الدعم: @NicoSupport", reply_markup=main_keyboard(user_id))
+
+    elif data == "back":
+        await query.message.reply_text("🏠 القائمة الرئيسية", reply_markup=main_keyboard(user_id))
+
+# ===== تشغيل =====
+def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button))
