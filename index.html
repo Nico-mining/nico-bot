@@ -7,70 +7,75 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:'Segoe UI',system-ui,sans-serif}
-body{background:#070312;color:#fff;min-height:100vh;padding-bottom:90px;overflow-x:hidden}
-.bg{position:fixed;inset:0;background:radial-gradient(circle at 50% 0%,#2a0a5e 0%,#0a0318 45%,#000 100%);z-index:-1}
-.bg::before{content:'';position:absolute;inset:0;background:radial-gradient(circle at 15% 30%,rgba(124,0,255,.25) 0%,transparent 40%),radial-gradient(circle at 85% 70%,rgba(0,194,255,.18) 0%,transparent 40%)}
+body{background:#030014;color:#fff;min-height:100vh;padding-bottom:90px;overflow-x:hidden}
+.bg{position:fixed;inset:0;background:radial-gradient(circle at 50% -10%,#2a0a6e 0%,#0a0318 45%,#000 100%);z-index:-1}
+.bg::before{content:'';position:absolute;inset:0;background:linear-gradient(rgba(0,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,255,.04) 1px,transparent 1px);background-size:30px 30px;mask-image:radial-gradient(circle at 50% 40%,black 30%,transparent 80%)}
+.bg::after{content:'';position:absolute;inset:0;background:radial-gradient(circle at 10% 20%,rgba(124,0,255,.35) 0%,transparent 35%),radial-gradient(circle at 90% 60%,rgba(0,194,255,.28) 0%,transparent 35%),radial-gradient(circle at 50% 90%,rgba(255,0,200,.18) 0%,transparent 35%)}
 .wrap{max-width:430px;margin:0 auto;padding:14px 14px 0}
-.top{display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(0,255,255,.25);border-radius:18px;padding:12px 14px;backdrop-filter:blur(10px)}
-.top-left small{color:#00c2ff;font-size:10px;letter-spacing:1.5px;font-weight:800}
-.top-left b{font-size:17px}
-.lvl{background:#7c00ff;color:#fff;font-size:11px;padding:3px 8px;border-radius:100px;margin-left:5px}
-.boost{background:rgba(0,255,255,.08);border:1px solid rgba(0,255,255,.4);border-radius:12px;padding:6px 10px;text-align:center}
-.boost b{color:#00e5ff;font-size:12px}
+.top{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,rgba(124,0,255,.22),rgba(0,194,255,.12));border:1px solid rgba(0,255,255,.45);border-radius:18px;padding:12px 14px;box-shadow:0 0 25px rgba(124,0,255,.4),inset 0 1px 0 rgba(255,255,255,.2)}
+.top-left small{color:#00c2ff;font-size:10px;letter-spacing:2px;font-weight:800}
+.top-left b{font-size:17px;text-shadow:0 0 10px rgba(255,255,255,.5)}
+.lvl{background:linear-gradient(90deg,#7c00ff,#ff00c8);color:#fff;font-size:11px;padding:3px 8px;border-radius:100px;margin-left:5px;box-shadow:0 0 12px #7c00ff}
+.boost{background:rgba(0,0,0,.4);border:1px solid #00e5ff;border-radius:12px;padding:6px 10px;text-align:center;box-shadow:0 0 15px rgba(0,229,255,.4)}
+.boost b{color:#00e5ff;font-size:12px;text-shadow:0 0 10px #00e5ff}
 .boost small{font-size:10px;color:#aaa}
-.balance-box{display:flex;align-items:center;gap:12px;margin-top:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:14px}
-.gem-mini{width:52px;height:52px;flex-shrink:0;background:linear-gradient(135deg,#00c2ff,#7c00ff,#ff00c8);clip-path:polygon(50% 0%,100% 35%,82% 100%,18% 100%,0% 35%);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;text-shadow:0 2px 10px rgba(0,0,0,.5)}
-.bal-num{font-size:26px;font-weight:900;line-height:1}
+.balance-box{display:flex;align-items:center;gap:12px;margin-top:12px;background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(124,0,255,.12));border:1px solid rgba(0,255,255,.3);border-radius:20px;padding:14px;box-shadow:0 0 20px rgba(0,229,255,.15)}
+.gem-mini{width:56px;height:56px;flex-shrink:0;background:conic-gradient(from 0deg,#00e5ff,#7c00ff,#ff00c8,#00e5ff);clip-path:polygon(50% 0%,100% 35%,82% 100%,18% 100%,0% 35%);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:#fff;text-shadow:0 0 8px #fff,0 2px 4px #000;filter:drop-shadow(0 0 12px #00e5ff)}
+.bal-num{font-size:27px;font-weight:900;text-shadow:0 0 15px rgba(0,229,255,.5)}
 .bal-num span{color:#00e5ff;font-size:16px}
 .bal-sub{font-size:12px;color:#aaa;margin-top:3px}
 .bal-sub i{color:#00ff88;font-style:normal}
-.withdraw{margin-left:auto;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;padding:8px 12px;border-radius:12px;font-size:12px;font-weight:700;cursor:pointer}
+.withdraw{margin-left:auto;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.4);color:#fff;padding:9px 12px;border-radius:12px;font-size:12px;font-weight:700;box-shadow:0 0 10px rgba(255,255,255,.2)}
 .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.stat{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;font-size:11px;color:#aaa}
+.stat{background:rgba(255,255,255,.06);border:1px solid rgba(0,255,255,.25);border-radius:14px;padding:10px 12px;font-size:11px;color:#aaa;box-shadow:0 0 12px rgba(0,0,0,.3)}
 .stat b{color:#fff;font-size:13px;display:block;margin-top:2px}
-.stat b span{color:#00e5ff}
-.mine-area{position:relative;margin:16px auto 0;width:260px;height:260px;display:flex;align-items:center;justify-content:center}
-.ring1{position:absolute;inset:0;border:2px solid rgba(0,255,255,.25);border-radius:50%}
-.ring2{position:absolute;inset:16px;border:1px dashed rgba(124,0,255,.6);border-radius:50%;animation:spin 18s linear infinite}
-.ring3{position:absolute;inset:32px;border:2px solid rgba(255,0,200,.25);border-radius:50%;box-shadow:0 0 30px rgba(124,0,255,.4) inset}
+.stat b span{color:#00e5ff;text-shadow:0 0 8px #00e5ff}
+.mine-area{position:relative;margin:16px auto 0;width:270px;height:270px;display:flex;align-items:center;justify-content:center}
+.ring1{position:absolute;inset:0;border:2px solid rgba(0,255,255,.5);border-radius:50%;box-shadow:0 0 30px rgba(0,255,255,.3),inset 0 0 30px rgba(0,255,255,.2)}
+.ring2{position:absolute;inset:18px;border:1px dashed rgba(200,0,255,.9);border-radius:50%;animation:spin 14s linear infinite;box-shadow:0 0 20px rgba(200,0,255,.3)}
+.ring3{position:absolute;inset:36px;border:2px solid rgba(255,0,200,.4);border-radius:50%;box-shadow:0 0 35px rgba(124,0,255,.6) inset}
+.ring4{position:absolute;inset:55px;border:1px solid rgba(255,255,255,.15);border-radius:50%}
 @keyframes spin{to{transform:rotate(360deg)}}
-.diamond{width:130px;height:150px;background:linear-gradient(160deg,#00e5ff 0%,#7c00ff 45%,#ff00c8 100%);clip-path:polygon(50% 0%,100% 28%,82% 100%,18% 100%,0% 28%);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 60px rgba(0,229,255,.6);transition:transform .07s;position:relative;z-index:2}
+.diamond{width:138px;height:158px;position:relative;cursor:pointer;transition:transform .07s;z-index:2;filter:drop-shadow(0 0 35px rgba(0,229,255,.8)) drop-shadow(0 0 20px rgba(255,0,200,.5))}
 .diamond:active{transform:scale(.93)}
-.diamond .n{font-size:68px;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 20px #fff,0 4px 10px rgba(0,0,0,.4)}
-.diamond .pick{font-size:28px;margin-top:-8px;transform:rotate(15deg)}
-.pick-float{position:absolute;top:22px;right:28px;font-size:22px;z-index:3;filter:drop-shadow(0 0 8px #00e5ff)}
-.mini-tag{position:absolute;font-size:9px;background:rgba(0,0,0,.6);border:1px solid rgba(0,255,255,.4);padding:4px 6px;border-radius:8px;color:#00e5ff;z-index:3}
-.reward{margin-top:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:14px}
+.diamond-inner{width:100%;height:100%;background:conic-gradient(from 200deg,#00e5ff 0%,#3a00ff 20%,#7c00ff 40%,#e600ff 60%,#00c2ff 80%,#00e5ff 100%);clip-path:polygon(50% 0%,100% 28%,82% 100%,18% 100%,0% 28%);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.diamond-inner::before{content:'';position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.6) 0%,transparent 35%),linear-gradient(250deg,rgba(0,0,0,.3) 0%,transparent 50%),linear-gradient(180deg,transparent 45%,rgba(255,255,255,.2) 50%,transparent 55%)}
+.diamond-inner::after{content:'';position:absolute;top:0;left:50%;width:1px;height:100%;background:rgba(255,255,255,.35)}
+.diamond .n{font-size:64px;font-weight:900;line-height:1;color:#fff;position:relative;z-index:2;text-shadow:0 0 20px #fff,0 0 30px #00e5ff,0 3px 0 rgba(0,0,0,.4)}
+.diamond .pick{font-size:27px;margin-top:-6px;position:relative;z-index:2;filter:drop-shadow(0 0 6px #fff) drop-shadow(0 3px 3px rgba(0,0,0,.5))}
+.pick-float{position:absolute;top:18px;right:24px;font-size:24px;z-index:3;filter:drop-shadow(0 0 10px #00e5ff)}
+.mini-tag{position:absolute;font-size:9px;background:rgba(0,0,0,.75);border:1px solid #00e5ff;padding:5px 7px;border-radius:9px;color:#00e5ff;z-index:3;box-shadow:0 0 12px rgba(0,229,255,.4)}
+.float-badge{position:absolute;top:70px;right:-8px;background:linear-gradient(135deg,rgba(0,194,255,.9),rgba(124,0,255,.9));border:1px solid #fff;padding:6px 10px;border-radius:12px;font-size:11px;font-weight:900;z-index:4;box-shadow:0 0 20px #00e5ff;animation:floatY 2s ease-in-out infinite}
+@keyframes floatY{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.reward{margin-top:14px;background:rgba(255,255,255,.06);border:1px solid rgba(0,255,255,.3);border-radius:16px;padding:14px;box-shadow:0 0 15px rgba(124,0,255,.3)}
 .reward-top{display:flex;justify-content:space-between;font-size:12px;color:#aaa}
-.reward-top b{color:#00e5ff}
-.progress{height:12px;background:rgba(255,255,255,.12);border-radius:100px;overflow:hidden;margin:10px 0 8px}
-.progress div{height:100%;width:68%;background:linear-gradient(90deg,#00c2ff,#7c00ff,#ff00c8);border-radius:100px;box-shadow:0 0 15px #7c00ff}
+.reward-top b{color:#00e5ff;text-shadow:0 0 8px #00e5ff}
+.progress{height:13px;background:rgba(255,255,255,.12);border-radius:100px;overflow:hidden;margin:10px 0 8px;box-shadow:inset 0 1px 3px #000}
+.progress div{height:100%;width:68%;background:linear-gradient(90deg,#00c2ff,#7c00ff,#ff00c8);border-radius:100px;box-shadow:0 0 18px #7c00ff}
 .reward-bot{display:flex;justify-content:space-between;font-size:12px;color:#aaa}
-.tap-btn{width:100%;margin-top:14px;padding:16px;border:none;border-radius:16px;background:linear-gradient(90deg,#00c2ff,#7c00ff,#ff00c8);color:#fff;font-size:19px;font-weight:900;letter-spacing:1px;cursor:pointer;box-shadow:0 10px 30px rgba(124,0,255,.5)}
+.tap-btn{width:100%;margin-top:14px;padding:16px;border:none;border-radius:16px;background:linear-gradient(90deg,#00aaff,#7c00ff,#e600ff);color:#fff;font-size:19px;font-weight:900;letter-spacing:1px;cursor:pointer;box-shadow:0 0 30px rgba(124,0,255,.7),inset 0 1px 0 rgba(255,255,255,.4)}
 .tap-btn small{display:block;font-size:11px;font-weight:400;opacity:.9;margin-top:2px}
 .tap-btn:active{transform:scale(.98)}
 .info-row{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-top:12px}
-.info{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px 4px;text-align:center;font-size:10px;color:#aaa}
+.info{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 4px;text-align:center;font-size:10px;color:#aaa}
 .info b{display:block;color:#fff;font-size:13px;margin-top:2px}
 .upgrades{margin-top:16px}
-.upgrades h3{display:flex;justify-content:space-between;font-size:13px;letter-spacing:1px;color:#ccc;margin-bottom:10px}
+.upgrades h3{display:flex;justify-content:space-between;font-size:13px;color:#ccc;margin-bottom:10px}
 .upgrades h3 span{color:#00c2ff}
-.up-card{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px;margin-bottom:9px}
-.up-icon{width:38px;height:38px;border-radius:10px;background:rgba(124,0,255,.25);border:1px solid rgba(124,0,255,.5);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.up-card{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:1px solid rgba(0,255,255,.2);border-radius:14px;padding:12px;margin-bottom:9px}
+.up-icon{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#7c00ff,#00c2ff);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;box-shadow:0 0 12px rgba(124,0,255,.5)}
 .up-info{flex:1}
 .up-info b{font-size:13px}
 .up-info small{color:#888;font-size:11px;display:block}
 .up-bar{height:4px;background:rgba(255,255,255,.15);border-radius:100px;margin-top:5px;overflow:hidden}
-.up-bar div{height:100%;background:linear-gradient(90deg,#00c2ff,#ff00c8)}
+.up-bar div{height:100%;background:linear-gradient(90deg,#00c2ff,#ff00c8);box-shadow:0 0 8px #ff00c8}
 .up-val{font-size:12px;color:#00e5ff;font-weight:700;text-align:right}
-.up-btn{margin-top:4px;background:transparent;border:1px solid #00c2ff;color:#00e5ff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
-.toggle{width:36px;height:20px;background:#00c2ff;border-radius:100px;position:relative}
-.toggle::after{content:'';position:absolute;right:2px;top:2px;width:16px;height:16px;background:#fff;border-radius:50%}
+.up-btn{margin-top:4px;background:linear-gradient(90deg,#00c2ff,#7c00ff);border:none;color:#fff;padding:6px 10px;border-radius:8px;font-size:11px;font-weight:800;cursor:pointer}
 .float{position:fixed;pointer-events:none;font-weight:900;font-size:20px;color:#00e5ff;text-shadow:0 0 10px #00e5ff;animation:floatUp .9s ease-out forwards;z-index:99}
 @keyframes floatUp{to{transform:translateY(-80px);opacity:0}}
-.nav{position:fixed;bottom:0;left:0;right:0;background:rgba(7,3,18,.95);border-top:1px solid rgba(255,255,255,.12);backdrop-filter:blur(15px);display:flex;justify-content:space-around;padding:12px 10px 18px;z-index:50}
+.nav{position:fixed;bottom:0;left:0;right:0;background:rgba(3,0,20,.95);border-top:1px solid rgba(0,255,255,.3);display:flex;justify-content:space-around;padding:12px 10px 18px;z-index:50}
 .nav div{text-align:center;font-size:11px;color:#888}
-.nav div.active{color:#00e5ff}
+.nav div.active{color:#00e5ff;text-shadow:0 0 10px #00e5ff}
 .nav div i{display:block;font-size:20px;margin-bottom:2px;font-style:normal}
 </style>
 </head>
@@ -78,29 +83,31 @@ body{background:#070312;color:#fff;min-height:100vh;padding-bottom:90px;overflow
 <div class="bg"></div>
 <div class="wrap">
 <div class="top"><div class="top-left"><small>WELCOME BACK</small><br><b id="userName">Miner_786</b> <span class="lvl">👑 LVL 7</span></div><div class="boost"><b>⚡ x2 BOOST</b><br><small>02:14:37</small></div></div>
-
 <div class="balance-box"><div class="gem-mini">N</div><div><div style="font-size:10px;color:#aaa;letter-spacing:1px">TOTAL BALANCE</div><div class="bal-num"><span id="balance">12,847.62</span> <span>NEX</span></div><div class="bal-sub">≈ $128.47 <i>▲ +12.4%</i></div></div><button class="withdraw" onclick="alert('السحب قريباً!')">↑ Withdraw</button></div>
-
 <div class="stats-grid"><div class="stat">HASHRATE<b>2.40 MH/s</b></div><div class="stat" style="text-align:right">MINED<b><span>+0.00082/s ▲</span></b></div></div>
-
-<div class="mine-area">
-<div class="ring1"></div><div class="ring2"></div><div class="ring3"></div>
-<div class="pick-float">⛏️</div>
-<div class="mini-tag" style="top:38px;left:0">GPU RIG<br>#07 ONLINE</div>
-<div class="mini-tag" style="bottom:38px;right:0">TEMP<br>67°C</div>
-<div class="diamond" id="coin"><div class="n">N</div><div class="pick">⛏️</div></div>
-</div>
-
-<div class="reward"><div class="reward-top"><span>NEXT REWARD</span><b>68%</b></div><div class="progress"><div id="prog"></div></div><div class="reward-bot"><span>0.75 / 1.00 NEX</span><span>Ends in 04:12</span></div></div>
-
-<button class="tap-btn" id="tapBtn">⛏️ TAP TO MINE<small>Earn +<span id="perTap">0.82</span> NEX per tap</small></button>
-
-<div class="info-row">
-<div class="info">👥 <b id="perTap2">0.82</b> PER TAP</div>
-<div class="info">🕐 <b>24h</b> SESSION</div>
-<div class="info">🎁 <b>12</b> REFERRALS</div>
-<div class="info">🏆 <b>#1,284</b> RANK</div>
-</div>
-
+<div class="mine-area"><div class="ring1"></div><div class="ring2"></div><div class="ring3"></div><div class="ring4"></div><div class="pick-float">⛏️</div><div class="float-badge">⚡ +2.50<br>NEX</div><div class="mini-tag" style="top:42px;left:0">GPU RIG<br>#07 ONLINE</div><div class="mini-tag" style="bottom:42px;right:0">TEMP<br>67°C</div><div class="diamond" id="coin"><div class="diamond-inner"><div class="n">N</div><div class="pick">⛏️</div></div></div></div>
+<div class="reward"><div class="reward-top"><span>NEXT REWARD</span><b>68%</b></div><div class="progress"><div></div></div><div class="reward-bot"><span>0.75 / 1.00 NEX</span><span>Ends in 04:12</span></div></div>
+<button class="tap-btn" id="tapBtn">⛏️ TAP TO MINE<small>Earn +0.82 NEX per tap</small></button>
+<div class="info-row"><div class="info">👥 <b>0.82</b> PER TAP</div><div class="info">🕐 <b>24h</b> SESSION</div><div class="info">🎁 <b>12</b> REFERRALS</div><div class="info">🏆 <b>#1,284</b> RANK</div></div>
 <div class="upgrades"><h3>UPGRADES <span>See All ›</span></h3>
-<div class="up-card"><div class="up-icon">🖥️</div><div class="up-info"><b>Mining Speed</b><small>Level 7</small><div class="up-bar"><div style="width:70%"></div></div></div><div><div class="up-val">2.40 MH/s</div><button class="up-btn" onclick="buy(200,0
+<div class="up-card"><div class="up-icon">🖥️</div><div class="up-info"><b>Mining Speed</b><small>Level 7</small><div class="up-bar"><div style="width:70%"></div></div></div><div><div class="up-val">2.40 MH/s</div><button class="up-btn" onclick="buy(200)">+ UPGRADE</button></div></div>
+<div class="up-card"><div class="up-icon">🔋</div><div class="up-info"><b>Storage</b><small>Level 4</small><div class="up-bar"><div style="width:40%"></div></div></div><div><div class="up-val">1.00 NEX</div><button class="up-btn" onclick="buy(500)">+ UPGRADE</button></div></div>
+<div class="up-card"><div class="up-icon">🚀</div><div class="up-info"><b>Auto Miner</b><small>Level 3</small><div class="up-bar"><div style="width:30%"></div></div></div><div><div class="up-val">0.15 MH/s</div><div style="color:#00ff88;font-size:11px;font-weight:800;text-align:right;margin-top:4px">ACTIVE ●</div></div></div>
+</div>
+</div>
+<div class="nav"><div class="active"><i>🏠</i>Home</div><div><i>📋</i>Tasks</div><div><i>⛏️</i></div><div><i>💼</i>Wallet</div><div><i>👥</i>Friends</div></div>
+<script>
+let tg=window.Telegram.WebApp; tg.expand(); tg.ready();
+if(tg.initDataUnsafe?.user){document.getElementById('userName').textContent=tg.initDataUnsafe.user.first_name||'Miner_786'}
+let balance=parseFloat(localStorage.getItem('nico_bal')||'12847.62');
+function render(){document.getElementById('balance').textContent=balance.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function spawn(x,y){let s=document.createElement('div');s.className='float';s.textContent='+0.82 NEX';s.style.left=x+'px';s.style.top=y+'px';document.body.appendChild(s);setTimeout(()=>s.remove(),900)}
+function mine(e){balance+=0.82;localStorage.setItem('nico_bal',balance);render();let x=e?.clientX||window.innerWidth/2;let y=e?.clientY||300;spawn(x,y);if(navigator.vibrate)navigator.vibrate(10)}
+document.getElementById('coin').addEventListener('click',mine);
+document.getElementById('tapBtn').addEventListener('click',mine);
+function buy(cost){if(balance<cost){tg.showAlert('رصيدك ما بيكفي!');return}balance-=cost;localStorage.setItem('nico_bal',balance);render();tg.showAlert('تم الترقية! 🎉')}
+setInterval(()=>{balance+=0.00082;render()},1000);
+render();
+</script>
+</body>
+</html>
