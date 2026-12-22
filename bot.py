@@ -86,9 +86,15 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text("💸 للسحب راسل الأدمن: @Nico_mining", reply_markup=menu())
 
 def main():
+    import asyncio
+    try:
+        asyncio.set_event_loop(asyncio.new_event_loop())
+    except Exception:
+        pass
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CallbackQueryHandler(buttons))
+    app.add_handler(CallbackQueryHandler(button))
+    print("Bot is running...")
     app.run_polling()
 
 if __name__ == "__main__":
