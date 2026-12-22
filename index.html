@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeonMine 💎</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;font-family:system-ui}
+body{margin:0;background:#0a0a1a;color:#fff;text-align:center;padding:20px}
+.card{background:#1a1a3a;border:1px solid #00ff88;border-radius:20px;padding:20px;margin:15px 0}
+h1{color:#00ff88;font-size:32px;margin:10px 0}
+.balance{font-size:48px;font-weight:900;color:#ffd700}
+.btn{background:linear-gradient(45deg,#00ff88,#00ccff);border:none;color:#000;font-size:22px;font-weight:800;padding:18px 30px;border-radius:50px;width:100%;cursor:pointer;margin:10px 0}
+.btn:active{transform:scale(.95)}
+.btn2{background:#2a2a4a;color:#fff;border:1px solid #444;padding:12px;border-radius:15px;width:100%;font-size:16px;margin:5px 0;cursor:pointer}
+.bar{background:#333;height:14px;border-radius:10px;overflow:hidden;margin:10px 0}
+.fill{background:#00ff88;height:100%;transition:.3s}
+.small{color:#aaa;font-size:13px}
+</style>
+</head>
+<body>
+<h1>💎 NeonMine</h1>
+<p class="small">عدّن، اجمع، واربح!</p>
+
+<div class="card">
+<div>رصيدك</div>
+<div class="balance"><span id="bal">0</span> 🪙</div>
+<div class="small">قوة التعدين: <span id="power">1</span> / ضغطة</div>
+</div>
+
+<div class="card">
+<div>⚡ الطاقة: <span id="energy">100</span> / 100</div>
+<div class="bar"><div class="fill" id="ebar" style="width:100%"></div></div>
+<button class="btn" onclick="mine()">⛏️ عدّن الآن</button>
+<div class="small" id="msg">اضغط للتعدين!</div>
+</div>
+
+<div class="card">
+<h3>🛒 ترقيات</h3>
+<button class="btn2" onclick="buy(1,50)">⛏️ معول أقوى (+1) - 50 🪙</button>
+<button class="btn2" onclick="buy(5,200)">💎 معول ذهبي (+5) - 200 🪙</button>
+<button class="btn2" onclick="buy(20,800)">🚀 مثقاب ليزر (+20) - 800 🪙</button>
+<button class="btn2" onclick="buyEnergy()">⚡ شحن طاقة كاملة - 30 🪙</button>
+</div>
+
+<div class="card small">اللعبة تحفظ رصيدك تلقائياً على جهازك<br>NeonMine v1.0</div>
+
+<script>
+let tg = window.Telegram?.WebApp;
+if(tg){ tg.ready(); tg.expand(); }
+let bal = parseInt(localStorage.getItem('bal')||'0');
+let power = parseInt(localStorage.getItem('power')||'1');
+let energy = parseInt(localStorage.getItem('energy')||'100');
+function save(){ localStorage.setItem('bal',bal); localStorage.setItem('power',power); localStorage.setItem('energy',energy); update(); }
+function update(){
+  document.getElementById('bal').innerText = bal;
+  document.getElementById('power').innerText = power;
+  document.getElementById('energy').innerText = energy;
+  document.getElementById('ebar').style.width = energy + '%';
+}
+function mine(){
+  if(energy<=0){ document.getElementById('msg').innerText='⚠️ خلصت الطاقة! اشحنها'; return; }
+  energy--; bal += power;
+  document.getElementById('msg').innerText = '+' + power + ' 🪙 أحسنت!';
+  if(tg) tg.HapticFeedback?.impactOccurred('medium');
+  save();
+}
+function buy(p,c){
+  if(bal>=c){ bal-=c; power+=p; document.getElementById('msg').innerText='✅ تم الشراء! قوتك صارت '+power; save(); }
+  else document.getElementById('msg').innerText='❌ رصيدك ما بيكفي!';
+}
+function buyEnergy(){
+  if(bal>=30){ bal-=30; energy=100; save(); document.getElementById('msg').innerText='⚡ تم شحن الطاقة!'; }
+  else document.getElementById('msg').innerText='❌ رصيدك ما بيكفي!';
+}
+setInterval(()=>{ if(energy<100){ energy++; save(); } }, 5000);
+update();
+</script>
+</body>
+</html>
