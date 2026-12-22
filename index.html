@@ -1,83 +1,106 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>NeonMine 💎</title>
+<title>NeonMine</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{background:#070312;color:#fff;font-family:'Segoe UI',system-ui,sans-serif;overflow-x:hidden;min-height:100vh;padding-bottom:30px}
-.bg{position:fixed;inset:0;background:radial-gradient(circle at 50% 0%, #2a0a5e 0%, #070312 55%, #000 100%);z-index:-1}
-.bg::after{content:'';position:absolute;inset:0;background:radial-gradient(circle at 20% 80%, rgba(0,255,200,.15) 0%, transparent 40%),radial-gradient(circle at 80% 20%, rgba(255,0,200,.12) 0%, transparent 40%)}
-.top{display:flex;align-items:center;justify-content:space-between;padding:18px 20px}
-.logo{font-size:28px;font-weight:900;letter-spacing:.5px}
-.logo span{color:#00ffcc;text-shadow:0 0 20px #00ffcc}
-.pill{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);padding:7px 14px;border-radius:100px;font-size:13px;font-weight:700;backdrop-filter:blur(10px)}
-.hero{text-align:center;padding:10px 20px 18px}
-.hero h1{font-size:52px;font-weight:900;line-height:1;background:linear-gradient(180deg,#fff,#00ffcc);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 20px rgba(0,255,200,.5))}
-.hero p{color:#b8b3d6;margin-top:8px;font-size:14px}
-.coin-wrap{position:relative;width:210px;height:210px;margin:18px auto 6px}
-.coin{width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 35% 30%, #fff8a0, #ffd700 35%, #ff9d00 70%, #b86b00);display:flex;align-items:center;justify-content:center;font-size:88px;box-shadow:0 0 0 12px rgba(255,215,0,.12),0 0 0 24px rgba(255,215,0,.06),0 20px 50px rgba(0,0,0,.6),0 0 60px rgba(255,215,0,.4);cursor:pointer;user-select:none;transition:transform .08s;position:relative;z-index:2}
-.coin:active{transform:scale(.92)}
-.ring{position:absolute;inset:-12px;border-radius:50%;border:2px dashed rgba(0,255,204,.4);animation:spin 12s linear infinite}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:'Segoe UI',system-ui,sans-serif}
+body{background:#070312;color:#fff;min-height:100vh;padding-bottom:90px;overflow-x:hidden}
+.bg{position:fixed;inset:0;background:radial-gradient(circle at 50% 0%,#2a0a5e 0%,#0a0318 45%,#000 100%);z-index:-1}
+.bg::before{content:'';position:absolute;inset:0;background:radial-gradient(circle at 15% 30%,rgba(124,0,255,.25) 0%,transparent 40%),radial-gradient(circle at 85% 70%,rgba(0,194,255,.18) 0%,transparent 40%)}
+.wrap{max-width:430px;margin:0 auto;padding:14px 14px 0}
+.top{display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(0,255,255,.25);border-radius:18px;padding:12px 14px;backdrop-filter:blur(10px)}
+.top-left small{color:#00c2ff;font-size:10px;letter-spacing:1.5px;font-weight:800}
+.top-left b{font-size:17px}
+.lvl{background:#7c00ff;color:#fff;font-size:11px;padding:3px 8px;border-radius:100px;margin-left:5px}
+.boost{background:rgba(0,255,255,.08);border:1px solid rgba(0,255,255,.4);border-radius:12px;padding:6px 10px;text-align:center}
+.boost b{color:#00e5ff;font-size:12px}
+.boost small{font-size:10px;color:#aaa}
+.balance-box{display:flex;align-items:center;gap:12px;margin-top:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:14px}
+.gem-mini{width:52px;height:52px;flex-shrink:0;background:linear-gradient(135deg,#00c2ff,#7c00ff,#ff00c8);clip-path:polygon(50% 0%,100% 35%,82% 100%,18% 100%,0% 35%);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.bal-num{font-size:26px;font-weight:900;line-height:1}
+.bal-num span{color:#00e5ff;font-size:16px}
+.bal-sub{font-size:12px;color:#aaa;margin-top:3px}
+.bal-sub i{color:#00ff88;font-style:normal}
+.withdraw{margin-left:auto;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;padding:8px 12px;border-radius:12px;font-size:12px;font-weight:700;cursor:pointer}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;font-size:11px;color:#aaa}
+.stat b{color:#fff;font-size:13px;display:block;margin-top:2px}
+.stat b span{color:#00e5ff}
+.mine-area{position:relative;margin:16px auto 0;width:260px;height:260px;display:flex;align-items:center;justify-content:center}
+.ring1{position:absolute;inset:0;border:2px solid rgba(0,255,255,.25);border-radius:50%}
+.ring2{position:absolute;inset:16px;border:1px dashed rgba(124,0,255,.6);border-radius:50%;animation:spin 18s linear infinite}
+.ring3{position:absolute;inset:32px;border:2px solid rgba(255,0,200,.25);border-radius:50%;box-shadow:0 0 30px rgba(124,0,255,.4) inset}
 @keyframes spin{to{transform:rotate(360deg)}}
-.balance{font-size:42px;font-weight:900;margin-top:10px}
-.balance small{font-size:16px;color:#00ffcc}
-.per{color:#a99ecf;font-size:13px;margin-top:2px}
-.energy-box{margin:18px 20px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:16px;backdrop-filter:blur(12px)}
-.energy-top{display:flex;justify-content:space-between;font-weight:800;font-size:14px;margin-bottom:10px}
-.bar{height:12px;background:rgba(255,255,255,.12);border-radius:100px;overflow:hidden}
-.fill{height:100%;background:linear-gradient(90deg,#00ffcc,#00c2ff);border-radius:100px;transition:width .3s;box-shadow:0 0 15px #00ffcc}
-.mine-btn{width:100%;margin-top:14px;padding:16px;border:none;border-radius:16px;background:linear-gradient(90deg,#00ffcc,#00c2ff);color:#002b26;font-size:18px;font-weight:900;cursor:pointer;box-shadow:0 10px 25px rgba(0,255,204,.3)}
-.mine-btn:active{transform:scale(.98)}
-.card{margin:16px 20px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:16px;backdrop-filter:blur(12px)}
-.card h3{font-size:17px;margin-bottom:12px}
-.upgrade{display:flex;align-items:center;justify-content:space-between;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08);padding:13px;border-radius:14px;margin-bottom:10px}
-.upgrade:last-child{margin-bottom:0}
-.u-left{display:flex;align-items:center;gap:10px}
-.u-icon{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#2a0a5e,#6a00ff);display:flex;align-items:center;justify-content:center;font-size:20px}
-.u-name{font-weight:800;font-size:14px}
-.u-desc{font-size:11px;color:#a99ecf}
-.buy{padding:9px 14px;border:none;border-radius:10px;background:#ffd700;color:#000;font-weight:900;font-size:13px;cursor:pointer}
-.buy:disabled{opacity:.4}
-.float{position:fixed;pointer-events:none;font-weight:900;font-size:22px;color:#00ffcc;text-shadow:0 0 10px #00ffcc;animation:floatUp 0.9s ease-out forwards;z-index:99}
+.diamond{width:130px;height:150px;background:linear-gradient(160deg,#00e5ff 0%,#7c00ff 45%,#ff00c8 100%);clip-path:polygon(50% 0%,100% 28%,82% 100%,18% 100%,0% 28%);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 60px rgba(0,229,255,.6);transition:transform .07s;position:relative;z-index:2}
+.diamond:active{transform:scale(.93)}
+.diamond .n{font-size:68px;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 20px #fff,0 4px 10px rgba(0,0,0,.4)}
+.diamond .pick{font-size:28px;margin-top:-8px;transform:rotate(15deg)}
+.pick-float{position:absolute;top:22px;right:28px;font-size:22px;z-index:3;filter:drop-shadow(0 0 8px #00e5ff)}
+.mini-tag{position:absolute;font-size:9px;background:rgba(0,0,0,.6);border:1px solid rgba(0,255,255,.4);padding:4px 6px;border-radius:8px;color:#00e5ff;z-index:3}
+.reward{margin-top:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:14px}
+.reward-top{display:flex;justify-content:space-between;font-size:12px;color:#aaa}
+.reward-top b{color:#00e5ff}
+.progress{height:12px;background:rgba(255,255,255,.12);border-radius:100px;overflow:hidden;margin:10px 0 8px}
+.progress div{height:100%;width:68%;background:linear-gradient(90deg,#00c2ff,#7c00ff,#ff00c8);border-radius:100px;box-shadow:0 0 15px #7c00ff}
+.reward-bot{display:flex;justify-content:space-between;font-size:12px;color:#aaa}
+.tap-btn{width:100%;margin-top:14px;padding:16px;border:none;border-radius:16px;background:linear-gradient(90deg,#00c2ff,#7c00ff,#ff00c8);color:#fff;font-size:19px;font-weight:900;letter-spacing:1px;cursor:pointer;box-shadow:0 10px 30px rgba(124,0,255,.5)}
+.tap-btn small{display:block;font-size:11px;font-weight:400;opacity:.9;margin-top:2px}
+.tap-btn:active{transform:scale(.98)}
+.info-row{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-top:12px}
+.info{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px 4px;text-align:center;font-size:10px;color:#aaa}
+.info b{display:block;color:#fff;font-size:13px;margin-top:2px}
+.upgrades{margin-top:16px}
+.upgrades h3{display:flex;justify-content:space-between;font-size:13px;letter-spacing:1px;color:#ccc;margin-bottom:10px}
+.upgrades h3 span{color:#00c2ff}
+.up-card{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px;margin-bottom:9px}
+.up-icon{width:38px;height:38px;border-radius:10px;background:rgba(124,0,255,.25);border:1px solid rgba(124,0,255,.5);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.up-info{flex:1}
+.up-info b{font-size:13px}
+.up-info small{color:#888;font-size:11px;display:block}
+.up-bar{height:4px;background:rgba(255,255,255,.15);border-radius:100px;margin-top:5px;overflow:hidden}
+.up-bar div{height:100%;background:linear-gradient(90deg,#00c2ff,#ff00c8)}
+.up-val{font-size:12px;color:#00e5ff;font-weight:700;text-align:right}
+.up-btn{margin-top:4px;background:transparent;border:1px solid #00c2ff;color:#00e5ff;padding:5px 9px;border-radius:8px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.toggle{width:36px;height:20px;background:#00c2ff;border-radius:100px;position:relative}
+.toggle::after{content:'';position:absolute;right:2px;top:2px;width:16px;height:16px;background:#fff;border-radius:50%}
+.float{position:fixed;pointer-events:none;font-weight:900;font-size:20px;color:#00e5ff;text-shadow:0 0 10px #00e5ff;animation:floatUp .9s ease-out forwards;z-index:99}
 @keyframes floatUp{to{transform:translateY(-80px);opacity:0}}
-.nav{display:flex;gap:10px;margin:0 20px}
-.nav div{flex:1;text-align:center;padding:12px;background:rgba(255,255,255,.08);border-radius:14px;font-size:13px;font-weight:700}
-.nav div.active{background:linear-gradient(90deg,#7c00ff,#ff00c8)}
-.footer{text-align:center;color:#6a6490;font-size:11px;margin-top:18px}
+.nav{position:fixed;bottom:0;left:0;right:0;background:rgba(7,3,18,.95);border-top:1px solid rgba(255,255,255,.12);backdrop-filter:blur(15px);display:flex;justify-content:space-around;padding:12px 10px 18px;z-index:50}
+.nav div{text-align:center;font-size:11px;color:#888}
+.nav div.active{color:#00e5ff}
+.nav div i{display:block;font-size:20px;margin-bottom:2px;font-style:normal}
 </style>
 </head>
 <body>
 <div class="bg"></div>
-<div class="top"><div class="logo">Neon<span>Mine</span> 💎</div><div class="pill" id="userPill">👤 ضيف</div></div>
-<div class="hero"><h1>عدّن واربح</h1><p>اكبس على العملة وجمع ذهب، طور معولك وسيطر على اللعبة 🔥</p></div>
-<div class="coin-wrap"><div class="ring"></div><div class="coin" id="coin">🪙</div></div>
-<div style="text-align:center"><div class="balance"><span id="balance">0</span> <small>🪙</small></div><div class="per">قوة التعدين: <b id="power">1</b> / ضغطة</div></div>
-<div class="energy-box"><div class="energy-top"><span>⚡ الطاقة</span><span><span id="energy">100</span> / 100</span></div><div class="bar"><div class="fill" id="fill" style="width:100%"></div></div><button class="mine-btn" onclick="mine()">⛏️ عدّن الآن</button></div>
-<div class="card"><h3>🛒 المتجر - ترقيات</h3>
-<div class="upgrade"><div class="u-left"><div class="u-icon">⛏️</div><div><div class="u-name">معول أقوى</div><div class="u-desc">+1 قوة تعدين</div></div></div><button class="buy" onclick="buy(50,1)">50 🪙</button></div>
-<div class="upgrade"><div class="u-left"><div class="u-icon">💎</div><div><div class="u-name">معول ذهبي</div><div class="u-desc">+5 قوة تعدين</div></div></div><button class="buy" onclick="buy(200,5)">200 🪙</button></div>
-<div class="upgrade"><div class="u-left"><div class="u-icon">🚀</div><div><div class="u-name">معول أسطوري</div><div class="u-desc">+15 قوة تعدين</div></div></div><button class="buy" onclick="buy(500,15)">500 🪙</button></div>
-<div class="upgrade"><div class="u-left"><div class="u-icon">🔋</div><div><div class="u-name">بطارية إضافية</div><div class="u-desc">+50 طاقة كاملة</div></div></div><button class="buy" onclick="buy(100,'energy')">100 🪙</button></div>
+<div class="wrap">
+<div class="top"><div class="top-left"><small>WELCOME BACK</small><br><b id="userName">Miner_786</b> <span class="lvl">👑 LVL 7</span></div><div class="boost"><b>⚡ x2 BOOST</b><br><small>02:14:37</small></div></div>
+
+<div class="balance-box"><div class="gem-mini">N</div><div><div style="font-size:10px;color:#aaa;letter-spacing:1px">TOTAL BALANCE</div><div class="bal-num"><span id="balance">12,847.62</span> <span>NEX</span></div><div class="bal-sub">≈ $128.47 <i>▲ +12.4%</i></div></div><button class="withdraw" onclick="alert('السحب قريباً!')">↑ Withdraw</button></div>
+
+<div class="stats-grid"><div class="stat">HASHRATE<b>2.40 MH/s</b></div><div class="stat" style="text-align:right">MINED<b><span>+0.00082/s ▲</span></b></div></div>
+
+<div class="mine-area">
+<div class="ring1"></div><div class="ring2"></div><div class="ring3"></div>
+<div class="pick-float">⛏️</div>
+<div class="mini-tag" style="top:38px;left:0">GPU RIG<br>#07 ONLINE</div>
+<div class="mini-tag" style="bottom:38px;right:0">TEMP<br>67°C</div>
+<div class="diamond" id="coin"><div class="n">N</div><div class="pick">⛏️</div></div>
 </div>
-<div class="nav"><div class="active">🏠 الرئيسية</div><div onclick="alert('قريباً! المهام اليومية')">🎁 مهام</div><div onclick="alert('قريباً! الأصدقاء')">👥 أصدقاء</div></div>
-<div class="footer">NeonMine © 2026 - العب واربح 💎</div>
-<script>
-let tg=window.Telegram.WebApp; tg.expand(); tg.ready();
-if(tg.initDataUnsafe?.user){document.getElementById('userPill').textContent='👤 '+(tg.initDataUnsafe.user.first_name||'لاعب')}
-let balance=parseInt(localStorage.getItem('nico_bal')||'0');
-let power=parseInt(localStorage.getItem('nico_pow')||'1');
-let energy=parseInt(localStorage.getItem('nico_en')||'100');
-function save(){localStorage.setItem('nico_bal',balance);localStorage.setItem('nico_pow',power);localStorage.setItem('nico_en',energy)}
-function render(){document.getElementById('balance').textContent=balance.toLocaleString();document.getElementById('power').textContent=power;document.getElementById('energy').textContent=energy;document.getElementById('fill').style.width=energy+'%'}
-function spawn(x,y,txt){let s=document.createElement('div');s.className='float';s.textContent=txt;s.style.left=x+'px';s.style.top=y+'px';document.body.appendChild(s);setTimeout(()=>s.remove(),900)}
-function mine(e){if(energy<=0){tg.showAlert('خلصت طاقتك! استنى شوي ⚡');return}energy--;balance+=power;save();render();let x=e?.clientX||window.innerWidth/2;let y=e?.clientY||300;spawn(x,y,'+'+power);if(navigator.vibrate)navigator.vibrate(10)}
-document.getElementById('coin').addEventListener('click',mine);
-function buy(cost,add){if(balance<cost){tg.showAlert('رصيدك ما بيكفي!');return}balance-=cost;if(add==='energy'){energy=100}else{power+=add}save();render();tg.showAlert('تم الشراء بنجاح! 🎉')}
-setInterval(()=>{if(energy<100){energy++;save();render()}},3000);
-render();
-</script>
-</body>
-</html>
+
+<div class="reward"><div class="reward-top"><span>NEXT REWARD</span><b>68%</b></div><div class="progress"><div id="prog"></div></div><div class="reward-bot"><span>0.75 / 1.00 NEX</span><span>Ends in 04:12</span></div></div>
+
+<button class="tap-btn" id="tapBtn">⛏️ TAP TO MINE<small>Earn +<span id="perTap">0.82</span> NEX per tap</small></button>
+
+<div class="info-row">
+<div class="info">👥 <b id="perTap2">0.82</b> PER TAP</div>
+<div class="info">🕐 <b>24h</b> SESSION</div>
+<div class="info">🎁 <b>12</b> REFERRALS</div>
+<div class="info">🏆 <b>#1,284</b> RANK</div>
+</div>
+
+<div class="upgrades"><h3>UPGRADES <span>See All ›</span></h3>
+<div class="up-card"><div class="up-icon">🖥️</div><div class="up-info"><b>Mining Speed</b><small>Level 7</small><div class="up-bar"><div style="width:70%"></div></div></div><div><div class="up-val">2.40 MH/s</div><button class="up-btn" onclick="buy(200,0
