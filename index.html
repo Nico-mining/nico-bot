@@ -696,7 +696,7 @@
       <div class="limit-count">إحالاتك الموثقة: <span class="num" id="verifiedReferralsTotal">0</span></div>
       <div class="limit-count">مكافآت الإحالة المكتسبة: <span class="num" id="referralSpinsEarned">0</span> لفّة عجلة</div>
       <div class="limit-count">لفّات إضافية متبقية: <span class="num" id="referralSpinsRemaining">0</span></div>
-      <p class="hint"><b>الإحالات مفتوحة بلا حد</b> — كل صديق موثّق يمنحك لفتين. إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span></p>
+      <p class="hint"><b>الإحالات مفتوحة بلا حد</b> — كل صديق موثّق يمنحك لفتين.</p>
     </div>
 
     <div class="card">
@@ -971,7 +971,6 @@
     $("friendsVerified").textContent = state.verifiedReferrals;
     $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
     $("referralSpinsEarned").textContent = state.referralSpinsEarned;
-    $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
     $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
     $("dailyReward").innerHTML = "+" + fmt(s.daily.next_reward) + " <small>NIC</small>";
     var db = $("btnDaily");
@@ -1568,7 +1567,6 @@
     $("friendsVerified").textContent = state.verifiedReferrals;
     $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
     $("referralSpinsEarned").textContent = state.referralSpinsEarned;
-    $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
     renderExtraSpins();
     tickWheel();
     toast("وثّق صديق جديد محفظته (محاكاة)! ربحت لفتين إضافيتين على عجلة الحظ. المتبقي: " + state.extraSpins);
