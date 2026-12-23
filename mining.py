@@ -696,6 +696,9 @@ class MiningStore:
             ).fetchone()
             if task is None:
                 result = (False, "no_task")
+            elif task["title"] == "انضم إلى القناة" and not (task["url"] or "").strip():
+                # لا مكافأة لمهمة قناة بلا رابط مضبوط (CHANNEL_URL)
+                result = (False, "no_channel_url")
             else:
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO user_tasks"

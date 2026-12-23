@@ -410,6 +410,7 @@ async def done_task(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "claimed": f"🎉 تمت المهمة وانضافت المكافأة. رصيدك: {coins(state.balance)}",
         "already_done": "عملت هالمهمة من قبل.",
         "no_task": "ما لقيت هالمهمة.",
+        "no_channel_url": "رابط القناة غير مضبوط حاليًا، حاول بعد قليل.",
     }
     await reply(update, messages.get(code, code))
 

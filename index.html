@@ -687,7 +687,7 @@
     balance: 0, level: 1, verified: false, referrals: 0,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 7.5,
-    dailyEnd: 0, dailyStreak: 0, channelDone: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
+    dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
     extraSpins: 0, adsWatched: 0, adsWatching: false, apiTasks: []
   };
   function $(id){ return document.getElementById(id); }
@@ -754,10 +754,19 @@
     else { db.disabled = false; db.classList.remove("done"); db.textContent = "استلام"; }
     for(var i=0;i<state.apiTasks.length;i++){
       var t = state.apiTasks[i];
-      if(t.title.indexOf("القناة") >= 0 && t.done){
-        state.channelDone = true;
-        var cb = $("btnChannel"); cb.disabled = true; cb.classList.add("done"); cb.textContent = "تم ✓";
-        $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
+      if(t.title.indexOf("القناة") >= 0){
+        var cb = $("btnChannel");
+        if(t.done){
+          state.channelDone = true;
+          cb.disabled = true; cb.classList.add("done"); cb.textContent = "تم ✓";
+          $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
+        } else if(state.channelOpened){
+          cb.disabled = false; cb.classList.remove("done"); cb.textContent = "استلام المكافأة";
+          $("channelSub").textContent = "انضم إلى القناة ثم ارجع واضغط استلام المكافأة";
+        } else {
+          cb.disabled = false; cb.classList.remove("done"); cb.textContent = "انضمام";
+          $("channelSub").textContent = "انضم لقناتنا على تيليجرام واستلم مكافأتك";
+        }
       }
     }
     if(state.verified){
@@ -1023,20 +1032,50 @@
     $("dailyReward").innerHTML = "+" + fmt(reward + 0.1) + " <small>NIC</small>";
     addBalance(reward, "أُضيفت مكافأة الدخول اليومي: +" + fmt(reward) + " NIC (يوم " + state.dailyStreak + " على التوالي، وبكرا +" + fmt(reward + 0.1) + ")");
   });
+  function openChannelLink(url){
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if(tg && typeof tg.openTelegramLink === "function"){
+      try { tg.openTelegramLink(url); return true; } catch(e){ /* نكمل للبديل */ }
+    }
+    var w = window.open(url, "_blank");
+    return !!w;
+  }
   $("btnChannel").addEventListener("click", function(){
+    if(state.channelDone) return;
+    var task = null, url = "", reward = 0.3;
     if(API_BASE){
-      if(state.channelDone) return;
-      var task = null;
       for(var i=0;i<state.apiTasks.length;i++) if(state.apiTasks[i].title.indexOf("القناة") >= 0) task = state.apiTasks[i];
       if(!task){ toast("المهمة غير متاحة حاليًا."); return; }
-      apiPost("/api/task/complete", {task_id: task.id}, function(){ toast("مبروك! أُضيفت مكافأة الانضمام إلى القناة: +0.3 NIC"); });
+      url = (task.url || "").trim();
+      reward = task.reward || reward;
+    } else {
+      url = "https://t.me/NICO_Mining"; // وضع المحاكاة فقط
+    }
+    if(!url){
+      toast("رابط القناة غير مضبوط حاليًا، حاول بعد قليل.");
       return;
     }
-    if(state.channelDone) return;
+    if(!state.channelOpened){
+      // الخطوة الأولى: فتح القناة فقط، دون منح المكافأة
+      if(!openChannelLink(url)){
+        toast("ما قدرنا نفتح القناة، حاول مرة ثانية.");
+        return;
+      }
+      state.channelOpened = true;
+      this.textContent = "استلام المكافأة";
+      $("channelSub").textContent = "انضم إلى القناة ثم ارجع واضغط استلام المكافأة";
+      toast("افتح القناة وانضم إليها، ثم ارجع واضغط استلام المكافأة.");
+      return;
+    }
+    // الخطوة الثانية: المطالبة بالمكافأة بعد فتح الرابط
+    if(API_BASE){
+      apiPost("/api/task/complete", {task_id: task.id}, function(){ toast("مبروك! أُضيفت مكافأة الانضمام إلى القناة: +" + fmt(reward) + " NIC"); });
+      return;
+    }
     state.channelDone = true;
     this.disabled = true; this.classList.add("done"); this.textContent = "تم ✓";
     $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
-    addBalance(0.3, "مبروك! أُضيفت مكافأة الانضمام إلى القناة: +0.3 NIC");
+    addBalance(reward, "مبروك! أُضيفت مكافأة الانضمام إلى القناة: +" + fmt(reward) + " NIC");
   });
   $("btnVerifyTask").addEventListener("click", function(){
     if(state.verified) return;
