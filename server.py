@@ -73,6 +73,7 @@ def build_store() -> MiningStore:
     """نفس أسماء متغيرات البيئة المستخدمة في bot.py."""
     store = MiningStore(
         db_path=os.environ.get("DB_PATH", "mining.db"),
+        database_url=os.environ.get("DATABASE_URL") or None,
         session_hours=env_float("SESSION_HOURS", 24),
         base_reward=env_float("BASE_REWARD", 750),
         level_reward_step=env_float("LEVEL_REWARD_STEP", 250),

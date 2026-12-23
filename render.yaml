@@ -1,7 +1,7 @@
 # نشر خادم API على Render (الخطة المجانية للتجربة)
 # تنبيه: قرص Render المجاني غير دائم؛ ملف SQLite (mining.db) قد يُمسح
-# عند إعادة النشر أو إعادة تشغيل الخدمة. للإنتاج استخدم قرصًا دائمًا
-# (خطة مدفوعة) أو قاعدة بيانات خارجية — التفاصيل في README.
+# عند إعادة النشر أو إعادة تشغيل الخدمة. للإنتاج ضع DATABASE_URL
+# لقاعدة PostgreSQL دائمة (مثل Neon) في لوحة Render — التفاصيل في README.
 services:
   - type: web
     name: nicotine-api
@@ -24,5 +24,8 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://nico-mining.github.io
+      # رابط PostgreSQL الدائمة (Neon) — يُدخل من اللوحة فقط
+      - key: DATABASE_URL
+        sync: false
       - key: DB_PATH
         value: mining.db

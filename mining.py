@@ -21,13 +21,127 @@ All amounts are configurable so the economics can be tuned without code.
 
 from __future__ import annotations
 
+import os
 import random
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
+
+try:  # PostgreSQL اختياري محليًا؛ مطلوب فقط عند ضبط DATABASE_URL
+    import psycopg2
+    import psycopg2.extras
+except ImportError:  # pragma: no cover
+    psycopg2 = None  # type: ignore[assignment]
+
+# أخطاء تعارض القيود (مفتاح مكرر/قيمة فريدة) في كلا المحركين
+INTEGRITY_ERRORS: tuple[type[BaseException], ...] = (sqlite3.IntegrityError,) + (
+    (psycopg2.IntegrityError,) if psycopg2 is not None else ()
+)
+
+# جداول ذات معرّف تلقائي: في Postgres نطلب المعرّف بـ RETURNING id
+# بدل lastrowid الموجود في SQLite.
+_ID_TABLES = ("payments", "withdrawals", "tasks")
+
+
+def normalize_database_url(url: str) -> str:
+    """تطبيع رابط Postgres: مخطط postgresql:// وSSL إجباري لـ Neon."""
+    url = url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if "neon.tech" in url and "sslmode=" not in url:
+        url += ("&" if "?" in url else "?") + "sslmode=require"
+    return url
+
+
+def translate_sql_for_postgres(sql: str) -> str:
+    """ترجمة SQL المكتوب بصيغة SQLite إلى صيغة PostgreSQL.
+
+    - علامات الاستفهام ? تصبح %s (لا توجد % حرفية في استعلاماتنا).
+    - INSERT OR IGNORE تصبح INSERT ... ON CONFLICT DO NOTHING.
+    - إدخال في جدول بمعرّف تلقائي يُلحق بـ RETURNING id.
+    بقية الصيغ المستعملة (ON CONFLICT ... DO UPDATE وغيرها) مشتركة
+    بين المحركين كما هي.
+    """
+    ignore = re.search(r"INSERT\s+OR\s+IGNORE\s+INTO", sql, re.IGNORECASE)
+    if ignore:
+        sql = re.sub(
+            r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql,
+            count=1, flags=re.IGNORECASE,
+        )
+    sql = sql.replace("?", "%s")
+    returning = ""
+    m = re.search(r"INSERT\s+INTO\s+(\w+)", sql, re.IGNORECASE)
+    if m and m.group(1).lower() in _ID_TABLES and "RETURNING" not in sql.upper():
+        returning = " RETURNING id"
+    conflict = " ON CONFLICT DO NOTHING" if ignore else ""
+    return sql.rstrip().rstrip(";") + returning + conflict
+
+
+class _Cursor:
+    """غلاف مؤشر يوحد lastrowid وrowcount بين SQLite وPostgres."""
+
+    def __init__(self, raw, lastrowid=None):
+        self._raw = raw
+        self.lastrowid = lastrowid
+
+    @property
+    def rowcount(self) -> int:
+        return self._raw.rowcount
+
+    def fetchone(self):
+        return self._raw.fetchone()
+
+    def fetchall(self):
+        return self._raw.fetchall()
+
+    def __iter__(self):
+        return iter(self._raw)
+
+
+class _Connection:
+    """اتصال موحد: ينفذ SQL بصيغة SQLite ويترجمه عند الحاجة."""
+
+    def __init__(self, raw, postgres: bool):
+        self._raw = raw
+        self.postgres = postgres
+
+    def execute(self, sql: str, params: tuple = ()) -> _Cursor:
+        if not self.postgres:
+            cur = self._raw.execute(sql, params)
+            return _Cursor(cur, lastrowid=cur.lastrowid)
+        translated = translate_sql_for_postgres(sql)
+        cur = self._raw.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(translated, params)
+        lastrowid = None
+        if "RETURNING id" in translated:
+            row = cur.fetchone()
+            lastrowid = row["id"] if row else None
+        return _Cursor(cur, lastrowid=lastrowid)
+
+    def commit(self) -> None:
+        self._raw.commit()
+
+    def rollback(self) -> None:
+        self._raw.rollback()
+
+    def close(self) -> None:
+        self._raw.close()
+
+    def __enter__(self) -> "_Connection":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            if exc_type is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            self.close()
 
 
 @dataclass
@@ -55,7 +169,8 @@ class UserState:
 class MiningStore:
     def __init__(
         self,
-        db_path: str | Path = "mining.db",
+        db_path: str | Path | None = None,
+        database_url: str | None = None,
         session_hours: float = 24.0,
         base_reward: float = 750.0,
         level_reward_step: float = 250.0,
@@ -75,7 +190,21 @@ class MiningStore:
         wheel_prizes: tuple[float, ...] = (5, 10, 15, 25, 50),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
     ) -> None:
-        self.db_path = str(db_path)
+        # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
+        # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
+        # SQLite)، وإلا ملف SQLite محلي.
+        if database_url is None and db_path is None:
+            database_url = os.environ.get("DATABASE_URL") or None
+        self.database_url = (
+            normalize_database_url(database_url) if database_url else None
+        )
+        self.is_postgres = bool(self.database_url)
+        if self.is_postgres and psycopg2 is None:
+            raise RuntimeError(
+                "DATABASE_URL مضبوط لكن psycopg2 غير مثبت؛"
+                " ثبّت المتطلبات: pip install -r requirements.txt"
+            )
+        self.db_path = str(db_path or "mining.db")
         self.session_seconds = session_hours * 3600
         self.base_reward = base_reward
         self.level_reward_step = level_reward_step
@@ -98,96 +227,125 @@ class MiningStore:
 
     # ---------- infrastructure ----------
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> _Connection:
+        if self.is_postgres:
+            return _Connection(psycopg2.connect(self.database_url), postgres=True)
         conn = sqlite3.connect(self.db_path, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        return conn
+        return _Connection(conn, postgres=False)
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _tx(self) -> Iterator[_Connection]:
         conn = self._connect()
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            if self.is_postgres:
+                conn.execute("BEGIN")
+                # قفل استشاري على مستوى المعاملة: يسلسل الكتابات كما
+                # يفعل BEGIN IMMEDIATE في SQLite، فيمنع سباقات مثل
+                # الاستلام المكرر بين طلبين متزامنين.
+                conn.execute("SELECT pg_advisory_xact_lock(727272)")
+            else:
+                conn.execute("BEGIN IMMEDIATE")
             yield conn
-            conn.execute("COMMIT")
+            conn.commit()
         except BaseException:
-            conn.execute("ROLLBACK")
+            conn.rollback()
             raise
         finally:
             conn.close()
 
+    def _schema_statements(self) -> list[str]:
+        # في Postgres: معرّفات تيليجرام BIGINT، والأعداد العشرية
+        # DOUBLE PRECISION (لأن REAL هناك float4 ويفقد دقة الطوابع
+        # الزمنية)، والمعرّفات التلقائية BIGSERIAL بدل AUTOINCREMENT.
+        if self.is_postgres:
+            id_col, int_id, real = "BIGSERIAL PRIMARY KEY", "BIGINT", "DOUBLE PRECISION"
+        else:
+            id_col, int_id, real = "INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER", "REAL"
+        return [
+            f"""
+            CREATE TABLE IF NOT EXISTS users (
+                telegram_id {int_id} PRIMARY KEY,
+                balance {real} NOT NULL DEFAULT 0,
+                level INTEGER NOT NULL DEFAULT 1,
+                verified_wallet TEXT UNIQUE,
+                session_started_at {real},
+                session_ends_at {real},
+                session_reward {real},
+                referred_by {int_id},
+                referral_bonus_paid INTEGER NOT NULL DEFAULT 0,
+                total_claims INTEGER NOT NULL DEFAULT 0,
+                last_daily_at {real},
+                last_wheel_at {real},
+                wheel_spins INTEGER NOT NULL DEFAULT 0,
+                daily_streak INTEGER NOT NULL DEFAULT 0,
+                created_at {real} NOT NULL
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS payments (
+                id {id_col},
+                telegram_id {int_id} NOT NULL,
+                purpose TEXT NOT NULL,
+                amount_ton {real} NOT NULL,
+                wallet TEXT,
+                tx_hash TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at {real} NOT NULL,
+                decided_at {real}
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS withdrawals (
+                id {id_col},
+                telegram_id {int_id} NOT NULL,
+                amount {real} NOT NULL,
+                wallet TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at {real} NOT NULL,
+                decided_at {real}
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id {id_col},
+                title TEXT NOT NULL,
+                url TEXT NOT NULL DEFAULT '',
+                reward {real} NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS ad_views (
+                telegram_id {int_id} NOT NULL,
+                "day" TEXT NOT NULL,
+                "count" INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (telegram_id, "day")
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS user_tasks (
+                telegram_id {int_id} NOT NULL,
+                task_id {int_id} NOT NULL,
+                completed_at {real} NOT NULL,
+                PRIMARY KEY (telegram_id, task_id)
+            )""",
+        ]
+
     def _init_db(self) -> None:
         with self._connect() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    telegram_id INTEGER PRIMARY KEY,
-                    balance REAL NOT NULL DEFAULT 0,
-                    level INTEGER NOT NULL DEFAULT 1,
-                    verified_wallet TEXT UNIQUE,
-                    session_started_at REAL,
-                    session_ends_at REAL,
-                    session_reward REAL,
-                    referred_by INTEGER,
-                    referral_bonus_paid INTEGER NOT NULL DEFAULT 0,
-                    total_claims INTEGER NOT NULL DEFAULT 0,
-                    last_daily_at REAL,
-                    last_wheel_at REAL,
-                    wheel_spins INTEGER NOT NULL DEFAULT 0,
-                    created_at REAL NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS payments (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    telegram_id INTEGER NOT NULL,
-                    purpose TEXT NOT NULL,          -- 'verify' or 'level'
-                    amount_ton REAL NOT NULL,
-                    wallet TEXT,
-                    tx_hash TEXT NOT NULL UNIQUE,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    created_at REAL NOT NULL,
-                    decided_at REAL
-                );
-                CREATE TABLE IF NOT EXISTS withdrawals (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    telegram_id INTEGER NOT NULL,
-                    amount REAL NOT NULL,
-                    wallet TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    created_at REAL NOT NULL,
-                    decided_at REAL
-                );
-                CREATE TABLE IF NOT EXISTS tasks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    title TEXT NOT NULL,
-                    url TEXT NOT NULL DEFAULT '',
-                    reward REAL NOT NULL,
-                    active INTEGER NOT NULL DEFAULT 1
-                );
-                CREATE TABLE IF NOT EXISTS ad_views (
-                    telegram_id INTEGER NOT NULL,
-                    day TEXT NOT NULL,
-                    count INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (telegram_id, day)
-                );
-                CREATE TABLE IF NOT EXISTS user_tasks (
-                    telegram_id INTEGER NOT NULL,
-                    task_id INTEGER NOT NULL,
-                    completed_at REAL NOT NULL,
-                    PRIMARY KEY (telegram_id, task_id)
-                );
-                """
-            )
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
-            if "wheel_spins" not in cols:
-                conn.execute(
-                    "ALTER TABLE users ADD COLUMN wheel_spins"
-                    " INTEGER NOT NULL DEFAULT 0"
-                )
-            if "daily_streak" not in cols:
-                conn.execute(
-                    "ALTER TABLE users ADD COLUMN daily_streak"
-                    " INTEGER NOT NULL DEFAULT 0"
-                )
+            for stmt in self._schema_statements():
+                conn.execute(stmt)
+            # ترحيل قواعد قديمة: إضافة الأعمدة الناقصة إن وجدت
+            if self.is_postgres:
+                rows = conn.execute(
+                    "SELECT column_name FROM information_schema.columns"
+                    " WHERE table_name = 'users'"
+                ).fetchall()
+                cols = {r["column_name"] for r in rows}
+            else:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+            for col in ("wheel_spins", "daily_streak"):
+                if col not in cols:
+                    conn.execute(
+                        f"ALTER TABLE users ADD COLUMN {col}"
+                        " INTEGER NOT NULL DEFAULT 0"
+                    )
 
     # ---------- economics ----------
 
@@ -268,7 +426,7 @@ class MiningStore:
         return self.get_user(telegram_id)
 
     @staticmethod
-    def _state(row: sqlite3.Row) -> UserState:
+    def _state(row) -> UserState:
         return UserState(
             telegram_id=row["telegram_id"],
             balance=row["balance"],
@@ -438,7 +596,7 @@ class MiningStore:
         now = time.time() if now is None else now
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT count FROM ad_views WHERE telegram_id = ? AND day = ?",
+                'SELECT "count" FROM ad_views WHERE telegram_id = ? AND "day" = ?',
                 (telegram_id, self._day_key(now)),
             ).fetchone()
         return int(row["count"]) if row else 0
@@ -457,7 +615,7 @@ class MiningStore:
         result: tuple[bool, str, int] | None = None
         with self._tx() as conn:
             row = conn.execute(
-                "SELECT count FROM ad_views WHERE telegram_id = ? AND day = ?",
+                'SELECT "count" FROM ad_views WHERE telegram_id = ? AND "day" = ?',
                 (telegram_id, self._day_key(now)),
             ).fetchone()
             watched = int(row["count"]) if row else 0
@@ -465,8 +623,8 @@ class MiningStore:
                 result = (False, "daily_limit", 0)
             else:
                 conn.execute(
-                    "INSERT INTO ad_views (telegram_id, day, count) VALUES (?, ?, 1)"
-                    " ON CONFLICT(telegram_id, day) DO UPDATE SET count = count + 1",
+                    'INSERT INTO ad_views (telegram_id, "day", "count") VALUES (?, ?, 1)'
+                    ' ON CONFLICT(telegram_id, "day") DO UPDATE SET "count" = ad_views."count" + 1',
                     (telegram_id, self._day_key(now)),
                 )
                 conn.execute(
@@ -573,7 +731,7 @@ class MiningStore:
                     " VALUES (?, 'verify', ?, ?, ?, ?)",
                     (telegram_id, self.verification_ton, wallet, tx_hash, now),
                 )
-            except sqlite3.IntegrityError:
+            except INTEGRITY_ERRORS:
                 return False, "tx_used", None
             return True, "pending", int(cur.lastrowid)
 
@@ -599,7 +757,7 @@ class MiningStore:
                     " VALUES (?, 'level', ?, ?, ?, ?)",
                     (telegram_id, price, row["verified_wallet"], tx_hash, now),
                 )
-            except sqlite3.IntegrityError:
+            except INTEGRITY_ERRORS:
                 return False, "tx_used", None
             return True, "pending", int(cur.lastrowid)
 
