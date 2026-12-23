@@ -44,20 +44,21 @@ store = MiningStore(
     db_path=os.environ.get("DB_PATH", "mining.db"),
     database_url=os.environ.get("DATABASE_URL") or None,
     session_hours=env_float("SESSION_HOURS", 24),
-    base_reward=env_float("BASE_REWARD", 750),
-    level_reward_step=env_float("LEVEL_REWARD_STEP", 250),
+    base_reward=env_float("BASE_REWARD", 7.5),
+    level_reward_step=env_float("LEVEL_REWARD_STEP", 2.5),
     max_level=int(env_float("MAX_LEVEL", 100)),
     referral_wheel_spins=int(env_float("REFERRAL_WHEEL_SPINS", 2)),
-    min_withdrawal=env_float("MIN_WITHDRAWAL", 3000),
+    min_withdrawal=env_float("MIN_WITHDRAWAL", 30),
     verification_ton=env_float("VERIFICATION_TON", 0.06),
-    verification_reward=env_float("VERIFICATION_REWARD", 100),
+    verification_reward=env_float("VERIFICATION_REWARD", 1),
     level_price_start_ton=env_float("LEVEL_PRICE_START_TON", 1),
     level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
-    level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 1000),
-    level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 100),
+    level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 10),
+    level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 1),
     ad_daily_limit=int(env_float("AD_DAILY_LIMIT", 100)),
-    ad_reward=env_float("AD_REWARD", 1),
-    daily_login_reward=env_float("DAILY_LOGIN_REWARD", 10),
+    ad_reward=env_float("AD_REWARD", 0.01),
+    daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
+    channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
 )
 store.ensure_default_tasks(os.environ.get("CHANNEL_URL", ""))
 
@@ -316,7 +317,7 @@ async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         amount = float(context.args[0])
     except ValueError:
-        await reply(update, "الصيغة: /withdraw <المبلغ> — مثال: /withdraw 3000")
+        await reply(update, "الصيغة: /withdraw <المبلغ> — مثال: /withdraw 30")
         return
     ok, code, withdrawal_id, state = store.request_withdrawal(
         update.effective_user.id, amount
@@ -337,7 +338,7 @@ async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def daily(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     ok, code, state = store.daily_login(update.effective_user.id)
     if ok:
-        text = f"📅 أخدت مكافأة الدخول اليومي {coins(store.daily_login_reward * state.daily_streak)} (يوم {state.daily_streak} على التوالي، وكل يوم +10).\nرصيدك: {coins(state.balance)}"
+        text = f"📅 أخدت مكافأة الدخول اليومي {coins(store.daily_login_reward * state.daily_streak)} (يوم {state.daily_streak} على التوالي، وكل يوم +0.1).\nرصيدك: {coins(state.balance)}"
     else:
         text = "أخدت مكافأة اليوم أصلًا. ارجع بعد 24 ساعة من آخر استلام."
     await reply(update, text)

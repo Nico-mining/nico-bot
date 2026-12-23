@@ -1,17 +1,17 @@
 """Core logic for the @samr1bot mining bot (v2).
 
 Rules implemented from the owner's spec:
-- Mining session: 24 hours. Reward by level: level 1 = 750 coins,
-  +250 coins per extra level (level 2 = 1000), up to level 100 (25500). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
-- Wallet verification costs 0.06 TON and pays a one-time 100-coin bonus.
+- Mining session: 24 hours. Reward by level: level 1 = 7.5 coins,
+  +2.5 coins per extra level (level 2 = 10), up to level 100 (255). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
+- Wallet verification costs 0.06 TON and pays a one-time 1-coin bonus.
   Only verified users can withdraw or upgrade their level,
   and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
-- Ads: up to 100 ads per day, 1 coin per ad.
-- Minimum withdrawal: 3000 coins, verified users only.
+- Ads: up to 100 ads per day, 0.01 coin per ad.
+- Minimum withdrawal: 30 coins, verified users only.
 - Daily login reward, lucky wheel, and ad tasks.
-- Level upgrades have two paths: pay with earned coins (1000 coins for
-  level 1 -> 2, +100 per upgrade, up to 10800 for 99 -> 100), or pay
-  instantly with TON (1 TON for the first upgrade up to 20 TON for the last).
+- Level upgrades have two paths: pay with earned coins (10 coins for
+  level 1 -> 2, +1 per upgrade, up to 108 for 99 -> 100), or pay
+  instantly with TON (1 TON for the first upgrade up to 99 TON for the last).
 
 Payments are NOT auto-verified on-chain in this version: the user submits
 the wallet address + transaction hash, and an admin approves it after
@@ -172,22 +172,23 @@ class MiningStore:
         db_path: str | Path | None = None,
         database_url: str | None = None,
         session_hours: float = 24.0,
-        base_reward: float = 750.0,
-        level_reward_step: float = 250.0,
+        base_reward: float = 7.5,
+        level_reward_step: float = 2.5,
         max_level: int = 100,
         referral_wheel_spins: int = 2,
-        min_withdrawal: float = 3000.0,
+        min_withdrawal: float = 30.0,
         verification_ton: float = 0.06,
-        verification_reward: float = 100.0,
+        verification_reward: float = 1.0,
         level_price_start_ton: float = 1.0,
         level_price_max_ton: float = 99.0,
-        level_upgrade_coin_base: float = 1000.0,
-        level_upgrade_coin_step: float = 100.0,
+        level_upgrade_coin_base: float = 10.0,
+        level_upgrade_coin_step: float = 1.0,
         ad_daily_limit: int = 100,
-        ad_reward: float = 1.0,
-        daily_login_reward: float = 10.0,
+        ad_reward: float = 0.01,
+        daily_login_reward: float = 0.1,
+        channel_task_reward: float = 0.3,
         wheel_cooldown_hours: float = 24.0,
-        wheel_prizes: tuple[float, ...] = (5, 10, 15, 25, 50),
+        wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
@@ -220,6 +221,7 @@ class MiningStore:
         self.ad_daily_limit = ad_daily_limit
         self.ad_reward = ad_reward
         self.daily_login_reward = daily_login_reward
+        self.channel_task_reward = channel_task_reward
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
         self.wheel_prizes = wheel_prizes
         self.wheel_weights = wheel_weights
@@ -369,7 +371,7 @@ class MiningStore:
         return round(self.level_price_start_ton + (current_level - 1) * step, 4)
 
     def coin_price_for_next_level(self, current_level: int) -> float | None:
-        """Coin (NIC) price to upgrade: 1000 for 1->2, +100 each upgrade."""
+        """Coin (NIC) price to upgrade: 10 for 1->2, +1 each upgrade, 108 for 99->100."""
         if current_level >= self.max_level:
             return None
         return self.level_upgrade_coin_base + self.level_upgrade_coin_step * (current_level - 1)
@@ -534,7 +536,7 @@ class MiningStore:
             if row["last_daily_at"] is not None and now - row["last_daily_at"] < 86400:
                 result = (False, "too_soon")
             else:
-                # Streak: +10 coins each consecutive day (day 1 = 10, day 2 = 20, ...).
+                # Streak: +0.1 coin each consecutive day (day 1 = 0.1, day 2 = 0.2, ...).
                 streak = row["daily_streak"] if "daily_streak" in row.keys() else 0
                 if row["last_daily_at"] is not None and now - row["last_daily_at"] < 2 * 86400:
                     streak += 1
@@ -604,7 +606,7 @@ class MiningStore:
     def watch_ad(
         self, telegram_id: int, now: float | None = None
     ) -> tuple[bool, str, int, UserState]:
-        """Credit 1 coin for an ad view, up to the daily limit.
+        """Credit 0.01 coin for an ad view, up to the daily limit.
 
         Returns (ok, code, ads_left_today, state). Verifying that the ad
         was really watched needs an ad network (e.g. Adsgram) callback;
@@ -644,13 +646,20 @@ class MiningStore:
             if exists is None:
                 conn.execute(
                     "INSERT INTO tasks (title, url, reward) VALUES (?, ?, ?)",
-                    ("انضم إلى القناة", channel_url, 30),
+                    ("انضم إلى القناة", channel_url, self.channel_task_reward),
                 )
-            elif channel_url:
-                conn.execute(
-                    "UPDATE tasks SET url = ? WHERE title = ?",
-                    (channel_url, "انضم إلى القناة"),
-                )
+            else:
+                # تحديث المكافأة والرابط إن تغيّرا (مثل تخفيف الاقتصاد)
+                if channel_url:
+                    conn.execute(
+                        "UPDATE tasks SET url = ?, reward = ? WHERE title = ?",
+                        (channel_url, self.channel_task_reward, "انضم إلى القناة"),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE tasks SET reward = ? WHERE title = ?",
+                        (self.channel_task_reward, "انضم إلى القناة"),
+                    )
 
     def add_task(self, title: str, url: str, reward: float) -> int:
         with self._tx() as conn:
@@ -916,6 +925,8 @@ def format_duration(seconds: float) -> str:
 
 
 def format_amount(amount: float) -> str:
-    if amount == int(amount):
-        return str(int(amount))
-    return f"{amount:g}"
+    """تنسيق نظيف: بلا أصفار زائدة وبلا بقايا عشرية (7.5، 0.01، 0.3)."""
+    rounded = round(float(amount), 6)
+    if rounded == int(rounded):
+        return str(int(rounded))
+    return f"{rounded:.6f}".rstrip("0").rstrip(".")
