@@ -27,7 +27,7 @@ import re
 import sqlite3
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterator
 
@@ -637,7 +637,22 @@ class MiningStore:
             ).fetchone()
         if row is None:
             raise KeyError(f"Unknown user: {telegram_id}")
-        return self._state(row)
+        state = self._state(row)
+        # جلسة بدأت قبل رفع مكافأة المستوى (مثلاً 7.5 ثم صارت 10):
+        # ارفع مكافأة الجلسة الجارية لقيمة المستوى الحالية حتى يتطابق
+        # المعروض في الواجهة مع ما سيُستلم فعلياً.
+        if state.session_ends_at is not None:
+            current = self.reward_for_level(state.level)
+            if (state.session_reward or 0) < current:
+                with self._tx() as conn:
+                    conn.execute(
+                        "UPDATE users SET session_reward = ?"
+                        " WHERE telegram_id = ? AND session_ends_at IS NOT NULL"
+                        " AND COALESCE(session_reward, 0) < ?",
+                        (current, telegram_id, current),
+                    )
+                state = replace(state, session_reward=current)
+        return state
 
     def referral_count(self, telegram_id: int) -> int:
         with self._connect() as conn:
