@@ -505,15 +505,35 @@
       <div class="up-ico"><svg><use href="#i-cal"/></svg></div>
       <div class="up-info">
         <div class="t">تسجيل الدخول اليومي</div>
-        <div class="s" id="dailySub">متاح الآن · يتجدد كل 24 ساعة</div>
+        <div class="s" id="dailySub">متاح الآن · كل يوم على التوالي +10 عملات</div>
       </div>
-      <div class="reward"><div class="r num ltr">+10 <small>NIC</small></div>
+      <div class="reward"><div class="r num ltr" id="dailyReward">+10 <small>NIC</small></div>
         <button class="btn-act" id="btnDaily" type="button">استلام</button></div>
+    </div>
+
+    <div class="card task">
+      <div class="up-ico"><svg><use href="#i-users"/></svg></div>
+      <div class="up-info">
+        <div class="t">انضم إلى القناة</div>
+        <div class="s" id="channelSub">انضم لقناتنا على تيليجرام واستلم مكافأتك</div>
+      </div>
+      <div class="reward"><div class="r num ltr">+30 <small>NIC</small></div>
+        <button class="btn-act" id="btnChannel" type="button">انضمام</button></div>
+    </div>
+
+    <div class="card task">
+      <div class="up-ico"><svg><use href="#i-shield"/></svg></div>
+      <div class="up-info">
+        <div class="t">وثّق محفظتك</div>
+        <div class="s" id="verifyTaskSub">توثيق المحفظة بـ 0.06 TON يفتح السحب والترقيات</div>
+      </div>
+      <div class="reward"><div class="r num ltr">+100 <small>NIC</small></div>
+        <button class="btn-act" id="btnVerifyTask" type="button">توثيق</button></div>
     </div>
 
     <div class="card">
       <h2>عجلة الحظ</h2>
-      <p class="hint">لفّة واحدة كل 24 ساعة، وكل صديق موثّق يمنحك <b>لفتين إضافيتين</b>. الجوائز: <span class="num ltr">5 · 10 · 15 · 25 · 50 NIC</span>، وجائزة 50 هي الأندر.</p>
+      <p class="hint">لفّة واحدة كل 24 ساعة، وكل صديق موثّق يمنحك <b>لفتين إضافيتين</b>. الجوائز: <span class="num ltr">5 · 10 · 15 · 25 · 50 NIC</span>، بأقسام وفرص متساوية.</p>
       <div style="text-align:center"><span class="spin-badge"><svg width="18" height="18"><use href="#i-wheel"/></svg>لفّات إضافية متبقية: <span class="num" id="extraSpinsBadge">0</span></span></div>
       <div class="wheel-wrap">
         <div class="wheel-box">
@@ -662,7 +682,7 @@
     balance: 0, level: 1, verified: false, referrals: 0,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 750,
-    dailyEnd: 0, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
+    dailyEnd: 0, dailyStreak: 0, channelDone: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
     extraSpins: 0, adsWatched: 0, adsWatching: false
   };
   function $(id){ return document.getElementById(id); }
@@ -911,17 +931,38 @@
   /* ---------- daily login ---------- */
   $("btnDaily").addEventListener("click", function(){
     if(Date.now() < state.dailyEnd) return;
+    state.dailyStreak += 1;
+    var reward = 10 * state.dailyStreak;
     state.dailyEnd = Date.now() + DAY;
     this.disabled = true; this.classList.add("done"); this.textContent = "تم الاستلام";
-    addBalance(10, "أُضيفت مكافأة الدخول اليومي: +10 NIC");
+    $("dailyReward").innerHTML = "+" + (reward + 10) + " <small>NIC</small>";
+    addBalance(reward, "أُضيفت مكافأة الدخول اليومي: +" + reward + " NIC (يوم " + state.dailyStreak + " على التوالي، وبكرا +" + (reward + 10) + ")");
   });
+  $("btnChannel").addEventListener("click", function(){
+    if(state.channelDone) return;
+    state.channelDone = true;
+    this.disabled = true; this.classList.add("done"); this.textContent = "تم ✓";
+    $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
+    addBalance(30, "مبروك! أُضيفت مكافأة الانضمام إلى القناة: +30 NIC");
+  });
+  $("btnVerifyTask").addEventListener("click", function(){
+    if(state.verified) return;
+    showScreen("wallet");
+  });
+  function renderVerifyTask(){
+    var b = $("btnVerifyTask");
+    if(state.verified){
+      b.disabled = true; b.classList.add("done"); b.textContent = "تم ✓";
+      $("verifyTaskSub").textContent = "محفظتك موثّقة، واستلمت مكافأة التوثيق";
+    }
+  }
   function tickDaily(){
     if(state.dailyEnd && Date.now() < state.dailyEnd){
       $("dailySub").textContent = "استلمتها اليوم · تتجدد بعد " + fmtTime(state.dailyEnd - Date.now());
     } else if(state.dailyEnd){
       state.dailyEnd = 0;
       var b = $("btnDaily"); b.disabled = false; b.classList.remove("done"); b.textContent = "استلام";
-      $("dailySub").textContent = "متاح الآن · يتجدد كل 24 ساعة";
+      $("dailySub").textContent = "متاح الآن · كل يوم على التوالي +10 عملات";
     }
   }
 
@@ -1080,6 +1121,7 @@
         var b = $("btnVerify");
         b.innerHTML = "تم التوثيق بنجاح"; b.disabled = true;
         renderWallet();
+        renderVerifyTask();
         addBalance(100, "تم توثيق محفظتك (محاكاة) وربحت مكافأة التوثيق: +100 NIC");
       });
   });
