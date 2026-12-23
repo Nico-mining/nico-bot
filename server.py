@@ -204,6 +204,7 @@ def create_app(
         else:
             mining_status = "ready"
         watched = store.ads_watched_today(telegram_id, now=now)
+        referral_stats = store.referral_stats(telegram_id)
         return {
             "telegram_id": s.telegram_id,
             "is_admin": telegram_id in app.config["ADMIN_IDS"],
@@ -246,6 +247,8 @@ def create_app(
                 "prizes": list(store.wheel_prizes),
             },
             "referrals": store.referral_count(telegram_id),
+            "verified_referrals": referral_stats["verified_referrals"],
+            "referral_spins_earned": referral_stats["referral_spins_earned"],
             "verified_referrals_today": store.verified_referrals_today(
                 telegram_id, now=now
             ),

@@ -673,9 +673,11 @@
       <div class="stat"><svg><use href="#i-wheel"/></svg><div class="v num" id="friendsSpins">0</div><div class="k">لفّات إضافية متبقية</div></div>
     </div>
 
-    <div class="card referral-limit" aria-label="الإحالات الموثقة اليوم">
-      <div class="limit-count">إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span></div>
-      <p class="hint"><b>الإحالات مفتوحة بلا حد</b> — ادعُ ما شئت من الأصدقاء، وكل صديق موثّق يمنحك لفتين.</p>
+    <div class="card referral-limit" aria-label="ملخص الإحالات والمكافآت">
+      <div class="limit-count">إحالاتك الموثقة: <span class="num" id="verifiedReferralsTotal">0</span></div>
+      <div class="limit-count">مكافآت الإحالة المكتسبة: <span class="num" id="referralSpinsEarned">0</span> لفّة عجلة</div>
+      <div class="limit-count">لفّات إضافية متبقية: <span class="num" id="referralSpinsRemaining">0</span></div>
+      <p class="hint"><b>الإحالات مفتوحة بلا حد</b> — كل صديق موثّق يمنحك لفتين. إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span></p>
     </div>
 
     <div class="card">
@@ -727,6 +729,7 @@
   var DAY = 24*60*60*1000;
   var state = {
     balance: 0, level: 1, verified: false, referrals: 0,
+    verifiedReferrals: 0, referralSpinsEarned: 0,
     verifiedReferralsToday: 0,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 10,
@@ -898,6 +901,8 @@
     if(state.isAdmin) loadAdminStats(); else $("adminCard").hidden = true;
     state.balance = s.balance; state.level = s.level; state.verified = s.verified;
     state.referrals = s.referrals; state.extraSpins = s.wheel.extra_spins;
+    state.verifiedReferrals = s.verified_referrals || 0;
+    state.referralSpinsEarned = s.referral_spins_earned || 0;
     state.verifiedReferralsToday = s.verified_referrals_today || 0;
     state.adsWatched = s.ads.watched_today; state.apiTasks = s.tasks || [];
     state.mining = s.mining.status;
@@ -907,7 +912,9 @@
     state.dailyEnd = s.daily.next_at ? s.daily.next_at * 1000 : 0;
     state.wheelEnd = s.wheel.next_at ? s.wheel.next_at * 1000 : 0;
     $("statRefs").textContent = s.referrals;
-    $("friendsVerified").textContent = s.referrals;
+    $("friendsVerified").textContent = state.verifiedReferrals;
+    $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
+    $("referralSpinsEarned").textContent = state.referralSpinsEarned;
     $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
     $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
     $("dailyReward").innerHTML = "+" + fmt(s.daily.next_reward) + " <small>NIC</small>";
@@ -1285,6 +1292,7 @@
     $("extraSpinsBadge").textContent = state.extraSpins;
     $("extraSpinsFriends").textContent = state.extraSpins;
     $("friendsSpins").textContent = state.extraSpins;
+    $("referralSpinsRemaining").textContent = state.extraSpins;
   }
   $("btnSpin").addEventListener("click", function(){
     if(API_BASE){
@@ -1496,10 +1504,14 @@
   $("btnSimFriend").addEventListener("click", function(){
     if(API_BASE){ toast("شارك رابط دعوتك، وستحصل على لفتين عند توثيق صديقك محفظته."); return; }
     state.referrals += 1;
+    state.verifiedReferrals += 1;
+    state.referralSpinsEarned += 2;
     state.verifiedReferralsToday += 1;
     state.extraSpins += 2;
     $("statRefs").textContent = state.referrals;
-    $("friendsVerified").textContent = state.referrals;
+    $("friendsVerified").textContent = state.verifiedReferrals;
+    $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
+    $("referralSpinsEarned").textContent = state.referralSpinsEarned;
     $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
     renderExtraSpins();
     tickWheel();

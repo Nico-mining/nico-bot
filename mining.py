@@ -531,6 +531,29 @@ class MiningStore:
             ).fetchone()
         return int(row["n"])
 
+    def referral_stats(self, telegram_id: int) -> dict:
+        """إجمالي الإحالات الموثقة ولفّات العجلة المكتسبة منها.
+
+        اللفّات المكتسبة تُحسب من المكافآت المصروفة فعلاً
+        (referral_bonus_paid) × لفات كل صديق موثق، فلا تشمل
+        المكافآت المحجوزة بانتظار مراجعة الإدارة.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT"
+                " COALESCE(SUM(CASE WHEN verified_wallet IS NOT NULL"
+                " THEN 1 ELSE 0 END), 0) AS verified_referrals,"
+                " COALESCE(SUM(CASE WHEN referral_bonus_paid = 1"
+                " THEN 1 ELSE 0 END), 0) AS paid_bonuses"
+                " FROM users WHERE referred_by = ?",
+                (telegram_id,),
+            ).fetchone()
+        return {
+            "verified_referrals": int(row["verified_referrals"]),
+            "referral_spins_earned": int(row["paid_bonuses"])
+            * self.referral_wheel_spins,
+        }
+
     def admin_stats(self) -> dict:
         """إحصائيات عامة للإدارة: المستخدمون والأرصدة والطلبات المعلّقة."""
         with self._connect() as conn:
