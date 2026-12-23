@@ -139,6 +139,8 @@
   .stat .v{font-size:19px;font-weight:800;margin-top:4px;color:var(--cream);text-shadow:0 0 14px rgba(212,175,55,.65)}
   .stat .v small{font-size:11px;color:var(--mut);font-weight:700}
   .stat .k{color:var(--mut);font-size:11.5px;font-weight:700;margin-top:1px;line-height:1.5}
+  .admin-stats{grid-template-columns:repeat(2,1fr);margin:12px 0 0}
+  .admin-stats .stat:last-child{grid-column:1/-1}
 
   /* ---------- mining ---------- */
   .mine-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -574,6 +576,18 @@
     <h2 class="screen-title">المحفظة</h2>
     <p class="screen-sub">وثّق محفظتك لتفتح السحب وترقيات المستوى ومكافآت الإحالة.</p>
 
+    <div class="card" id="adminCard" hidden>
+      <h2>إحصائيات الإدارة</h2>
+      <p class="hint">تظهر لك فقط لأنك إدارة البوت.</p>
+      <div class="stats admin-stats">
+        <div class="stat"><div class="v num" id="adminTotalUsers">—</div><div class="k">عدد المستخدمين</div></div>
+        <div class="stat"><div class="v num" id="adminVerifiedUsers">—</div><div class="k">المستخدمون الموثّقون</div></div>
+        <div class="stat"><div class="v num" id="adminPendingWithdrawals">—</div><div class="k">طلبات سحب معلّقة</div></div>
+        <div class="stat"><div class="v num" id="adminPendingVerifications">—</div><div class="k">طلبات توثيق معلّقة</div></div>
+        <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
+      </div>
+    </div>
+
     <div class="card">
       <div class="verify-state">
         <div class="shield" id="shieldBox"><svg><use href="#i-shield"/></svg></div>
@@ -689,7 +703,8 @@
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 10,
     dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
-    extraSpins: 0, adsWatched: 0, adsWatching: false, apiTasks: []
+    extraSpins: 0, adsWatched: 0, adsWatching: false, apiTasks: [],
+    isAdmin: false, adminStatsLoaded: false
   };
   function $(id){ return document.getElementById(id); }
   function fmt(n){ var r = Math.round(Number(n) * 1000000) / 1000000; return r.toLocaleString("en-US", {maximumFractionDigits: 6}); }
@@ -735,8 +750,23 @@
       });
     });
   }
+  function loadAdminStats(){
+    if(state.adminStatsLoaded) return;
+    state.adminStatsLoaded = true;
+    apiFetch("/api/admin/stats").then(function(d){
+      var st = d.stats || {};
+      $("adminTotalUsers").textContent = fmt(st.total_users || 0);
+      $("adminVerifiedUsers").textContent = fmt(st.verified_users || 0);
+      $("adminPendingWithdrawals").textContent = fmt(st.pending_withdrawals || 0);
+      $("adminPendingVerifications").textContent = fmt(st.pending_verifications || 0);
+      $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
+      $("adminCard").hidden = false;
+    }).catch(function(){ $("adminCard").hidden = true; });
+  }
   function applyServerState(s){
     if(!s) return;
+    state.isAdmin = !!s.is_admin;
+    if(state.isAdmin) loadAdminStats(); else $("adminCard").hidden = true;
     state.balance = s.balance; state.level = s.level; state.verified = s.verified;
     state.referrals = s.referrals; state.extraSpins = s.wheel.extra_spins;
     state.adsWatched = s.ads.watched_today; state.apiTasks = s.tasks || [];

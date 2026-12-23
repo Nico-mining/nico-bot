@@ -463,6 +463,32 @@ class MiningStore:
             ).fetchone()
         return int(row["n"])
 
+    def admin_stats(self) -> dict:
+        """إحصائيات عامة للإدارة: المستخدمون والأرصدة والطلبات المعلّقة."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM users) AS total_users,
+                    (SELECT COUNT(*) FROM users
+                     WHERE verified_wallet IS NOT NULL) AS verified_users,
+                    (SELECT COALESCE(SUM(balance), 0) FROM users)
+                        AS total_balance,
+                    (SELECT COUNT(*) FROM withdrawals
+                     WHERE status = 'pending') AS pending_withdrawals,
+                    (SELECT COUNT(*) FROM payments
+                     WHERE status = 'pending' AND purpose = 'verify')
+                        AS pending_verifications
+                """
+            ).fetchone()
+        return {
+            "total_users": int(row["total_users"]),
+            "verified_users": int(row["verified_users"]),
+            "total_balance": float(row["total_balance"]),
+            "pending_withdrawals": int(row["pending_withdrawals"]),
+            "pending_verifications": int(row["pending_verifications"]),
+        }
+
     # ---------- mining ----------
 
     def start_session(

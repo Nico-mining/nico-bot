@@ -38,6 +38,7 @@ from mining import MiningStore
 # رسائل خطأ عربية واضحة لكل رمز خطأ من منطق البوت
 ERROR_MESSAGES = {
     "unauthorized": "بيانات تسجيل الدخول من تيليجرام غير صالحة أو منتهية. أعد فتح التطبيق من البوت.",
+    "forbidden": "هذه الصفحة للإدارة فقط.",
     "bad_request": "طلب غير صالح، تحقق من البيانات المرسلة.",
     "already_mining": "عندك جلسة تعدين جارية أصلًا.",
     "claim_first": "جلستك انتهت، استلم مكافأتك أولًا ثم ابدأ جلسة جديدة.",
@@ -60,7 +61,7 @@ ERROR_MESSAGES = {
 }
 
 # رموز تُرجع 403 بدل 400
-FORBIDDEN_CODES = {"not_verified"}
+FORBIDDEN_CODES = {"not_verified", "forbidden"}
 
 
 def env_float(name: str, default: float) -> float:
@@ -68,6 +69,15 @@ def env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+
+
+def env_admin_ids() -> set[int]:
+    """معرّفات حسابات الإدارة من ADMIN_IDS (نفس صيغة bot.py)."""
+    return {
+        int(x)
+        for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
+        if x.isdigit()
+    }
 
 
 def build_store() -> MiningStore:
@@ -135,9 +145,14 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int) -> dict | N
     return user
 
 
-def create_app(store: MiningStore | None = None, bot_token: str | None = None) -> Flask:
+def create_app(
+    store: MiningStore | None = None,
+    bot_token: str | None = None,
+    admin_ids: set[int] | None = None,
+) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
+    app.config["ADMIN_IDS"] = admin_ids if admin_ids is not None else env_admin_ids()
     app.config["BOT_TOKEN"] = (
         bot_token if bot_token is not None else os.environ.get("BOT_TOKEN", "").strip()
     )
@@ -188,6 +203,7 @@ def create_app(store: MiningStore | None = None, bot_token: str | None = None) -
         watched = store.ads_watched_today(telegram_id, now=now)
         return {
             "telegram_id": s.telegram_id,
+            "is_admin": telegram_id in app.config["ADMIN_IDS"],
             "balance": s.balance,
             "level": s.level,
             "max_level": store.max_level,
@@ -294,6 +310,16 @@ def create_app(store: MiningStore | None = None, bot_token: str | None = None) -
         if uid is None:
             return error("unauthorized", 401)
         return ok_response(uid)
+
+    @app.get("/api/admin/stats")
+    def api_admin_stats():
+        """إحصائيات البوت للإدارة فقط (ADMIN_IDS)."""
+        uid = authenticate()
+        if uid is None:
+            return error("unauthorized", 401)
+        if uid not in app.config["ADMIN_IDS"]:
+            return error("forbidden", 403)
+        return jsonify(ok=True, code="ok", stats=store.admin_stats())
 
     @app.post("/api/start-mining")
     def api_start_mining():
