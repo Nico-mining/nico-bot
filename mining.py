@@ -340,6 +340,22 @@ class MiningStore:
                 completed_at {real} NOT NULL,
                 PRIMARY KEY (telegram_id, task_id)
             )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS business_connections (
+                connection_id TEXT PRIMARY KEY,
+                user_chat_id {int_id},
+                is_enabled INTEGER NOT NULL DEFAULT 0,
+                can_reply INTEGER,
+                updated_at {real} NOT NULL
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS business_auto_replies (
+                business_connection_id TEXT NOT NULL,
+                chat_id {int_id} NOT NULL,
+                user_id {int_id},
+                last_reply_at {real} NOT NULL,
+                PRIMARY KEY (business_connection_id, chat_id)
+            )""",
         ]
 
     def _init_db(self) -> None:
@@ -373,6 +389,99 @@ class MiningStore:
                     conn.execute(
                         f"ALTER TABLE users ADD COLUMN {col} {definition}"
                     )
+
+    # ---------- Telegram Business auto-reply ----------
+
+    def save_business_connection(
+        self,
+        connection_id: str,
+        user_chat_id: int | None,
+        is_enabled: bool,
+        can_reply: bool | None = None,
+        now: float | None = None,
+    ) -> None:
+        """يحفظ/يحدّث حالة ربط Telegram Business."""
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO business_connections"
+                " (connection_id, user_chat_id, is_enabled, can_reply, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT (connection_id) DO UPDATE SET"
+                " user_chat_id = excluded.user_chat_id,"
+                " is_enabled = excluded.is_enabled,"
+                " can_reply = excluded.can_reply,"
+                " updated_at = excluded.updated_at",
+                (
+                    connection_id,
+                    user_chat_id,
+                    1 if is_enabled else 0,
+                    None if can_reply is None else (1 if can_reply else 0),
+                    now,
+                ),
+            )
+
+    def get_business_connection(self, connection_id: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM business_connections WHERE connection_id = ?",
+                (connection_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "connection_id": row["connection_id"],
+            "user_chat_id": row["user_chat_id"],
+            "is_enabled": bool(row["is_enabled"]),
+            "can_reply": (
+                None if row["can_reply"] is None else bool(row["can_reply"])
+            ),
+            "updated_at": row["updated_at"],
+        }
+
+    def claim_business_auto_reply(
+        self,
+        business_connection_id: str,
+        chat_id: int,
+        user_id: int | None,
+        cooldown_seconds: float = 6 * 3600,
+        now: float | None = None,
+    ) -> bool:
+        """يحجز حق الرد التلقائي مرة واحدة كل فترة تهدئة (افتراضيًا 6 ساعات).
+
+        الحجز ذرّي داخل معاملة الكتابة، فلا يرد طلبان متزامنان مرتين.
+        """
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT last_reply_at FROM business_auto_replies"
+                " WHERE business_connection_id = ? AND chat_id = ?",
+                (business_connection_id, chat_id),
+            ).fetchone()
+            if row is not None and now - row["last_reply_at"] < cooldown_seconds:
+                return False
+            conn.execute(
+                "INSERT INTO business_auto_replies"
+                " (business_connection_id, chat_id, user_id, last_reply_at)"
+                " VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (business_connection_id, chat_id) DO UPDATE SET"
+                " user_id = excluded.user_id,"
+                " last_reply_at = excluded.last_reply_at",
+                (business_connection_id, chat_id, user_id, now),
+            )
+        return True
+
+    def release_business_auto_reply(
+        self, business_connection_id: str, chat_id: int, claimed_at: float
+    ) -> None:
+        """يلغي حجز الرد إذا فشل الإرسال فعليًا حتى لا تضيع الفرصة 6 ساعات."""
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE business_auto_replies SET last_reply_at = 0"
+                " WHERE business_connection_id = ? AND chat_id = ?"
+                " AND last_reply_at = ?",
+                (business_connection_id, chat_id, claimed_at),
+            )
 
     # ---------- economics ----------
 

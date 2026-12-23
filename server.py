@@ -46,6 +46,12 @@ DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 # حساب الإدارة الذي يتواصل معه المستخدمون عند الحظر أو طلب الدعم
 ADMIN_CONTACT_URL = "https://t.me/LEGEND_L17"
 
+# قناة المشروع (قابلة للتجاوز بمتغير CHANNEL_URL)
+DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
+
+# فترة تهدئة الرد التلقائي على حساب Telegram Business: مرة كل 6 ساعات
+BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS = 6 * 3600
+
 # رسائل خطأ عربية واضحة لكل رمز خطأ من منطق البوت
 ERROR_MESSAGES = {
     "unauthorized": "بيانات تسجيل الدخول من تيليجرام غير صالحة أو منتهية. أعد فتح التطبيق من البوت.",
@@ -192,7 +198,7 @@ def register_telegram_webhook(
         return False
     payload: dict = {
         "url": f"{public_url}/telegram/webhook",
-        "allowed_updates": ["message"],
+        "allowed_updates": ["message", "business_connection", "business_message"],
     }
     if secret:
         payload["secret_token"] = secret
@@ -650,6 +656,95 @@ def create_app(
         except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
             logger.warning("sendMessage failed: %s", exc)
 
+    def handle_business_connection(connection: dict):
+        """يحفظ حالة ربط حساب محمد الخاص عبر Telegram Business."""
+        connection_id = str(connection.get("id") or "").strip()
+        if not connection_id:
+            return jsonify(ok=True, code="ignored")
+        rights = connection.get("rights") or {}
+        can_reply = rights.get("can_reply") if isinstance(rights, dict) else None
+        user_chat_id = connection.get("user_chat_id")
+        store.save_business_connection(
+            connection_id,
+            user_chat_id if isinstance(user_chat_id, int) else None,
+            bool(connection.get("is_enabled")),
+            can_reply if isinstance(can_reply, bool) else None,
+        )
+        code = (
+            "business_connection_enabled"
+            if connection.get("is_enabled")
+            else "business_connection_disabled"
+        )
+        return jsonify(ok=True, code=code)
+
+    def handle_business_message(message: dict):
+        """رد ترحيبي تلقائي واحد على رسائل حساب Telegram Business.
+
+        لا نرد على رسائل الإدارة نفسها ولا على رسائل أرسلها البوت
+        نيابة عن الحساب (sender_business_bot) حتى لا تحدث حلقة،
+        ولا نكرر الرد لنفس المحادثة قبل مرور 6 ساعات.
+        """
+        connection_id = str(message.get("business_connection_id") or "").strip()
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        user_id = sender.get("id")
+        chat_id = chat.get("id")
+        if (
+            not connection_id
+            or not isinstance(user_id, int)
+            or not isinstance(chat_id, int)
+        ):
+            return jsonify(ok=True, code="ignored")
+        if user_id in app.config["ADMIN_IDS"] or message.get("sender_business_bot"):
+            return jsonify(ok=True, code="ignored_admin")
+        if chat.get("type") not in (None, "private"):
+            return jsonify(ok=True, code="ignored")
+        known = store.get_business_connection(connection_id)
+        if known is not None and (
+            not known["is_enabled"] or known["can_reply"] is False
+        ):
+            return jsonify(ok=True, code="business_disabled")
+
+        now = time.time()
+        if not store.claim_business_auto_reply(
+            connection_id,
+            chat_id,
+            user_id,
+            cooldown_seconds=BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS,
+            now=now,
+        ):
+            return jsonify(ok=True, code="business_cooldown")
+
+        channel_url = (
+            os.environ.get("CHANNEL_URL", "").strip() or DEFAULT_CHANNEL_URL
+        )
+        text = (
+            "👋 Welcome to NICO Mining!\n"
+            "Thanks for your message. This is an automatic reply — "
+            "for mining, tasks and rewards, please use our bot:\n"
+            f"{app.config['MINI_APP_URL']}\n"
+            f"Join our channel for updates: {channel_url}\n\n"
+            "👋 أهلاً بك في NICO Mining!\n"
+            "شكراً لرسالتك. هذه رسالة تلقائية — للتعدين والمهام "
+            "والمكافآت استخدم بوتنا:\n"
+            f"{app.config['MINI_APP_URL']}\n"
+            f"وانضم لقناتنا لتصلك آخر الأخبار: {channel_url}"
+        )
+        payload = {
+            "business_connection_id": connection_id,
+            "chat_id": chat_id,
+            "text": text,
+        }
+        try:
+            result = app.config["TELEGRAM_SENDER"]("sendMessage", payload)
+        except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
+            logger.warning("business sendMessage failed: %s", exc)
+            result = None
+        if not (isinstance(result, dict) and result.get("ok")):
+            store.release_business_auto_reply(connection_id, chat_id, now)
+            return jsonify(ok=True, code="business_send_failed")
+        return jsonify(ok=True, code="business_replied")
+
     @app.post("/telegram/webhook")
     def telegram_webhook():
         secret = app.config["TELEGRAM_WEBHOOK_SECRET"]
@@ -660,6 +755,10 @@ def create_app(
             if not hmac.compare_digest(received, secret):
                 return jsonify(ok=False, code="forbidden"), 403
         update = request.get_json(silent=True) or {}
+        if isinstance(update.get("business_connection"), dict):
+            return handle_business_connection(update["business_connection"])
+        if isinstance(update.get("business_message"), dict):
+            return handle_business_message(update["business_message"])
         message = update.get("message") or {}
         sender = message.get("from") or {}
         chat = message.get("chat") or {}
