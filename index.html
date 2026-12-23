@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
@@ -678,13 +679,16 @@
 <script>
 (function(){
   "use strict";
+  /* رابط خادم API الحقيقي، مثال: "https://nicotine-api.onrender.com" (بدون / أخيرة).
+     إذا تُرك فارغًا تعمل الواجهة بالمحاكاة المحلية كما هي تمامًا. */
+  var API_BASE = "https://nico-bot-vafo.onrender.com";
   var DAY = 24*60*60*1000;
   var state = {
     balance: 0, level: 1, verified: false, referrals: 0,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 750,
     dailyEnd: 0, dailyStreak: 0, channelDone: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
-    extraSpins: 0, adsWatched: 0, adsWatching: false
+    extraSpins: 0, adsWatched: 0, adsWatching: false, apiTasks: []
   };
   function $(id){ return document.getElementById(id); }
   function fmt(n){ return n.toLocaleString("en-US"); }
@@ -711,6 +715,66 @@
     var t = $("toast"); t.textContent = msg; t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 3400);
+  }
+
+
+  /* ---------- ربط API الحقيقي (يعمل فقط عند تعبئة API_BASE) ---------- */
+  function tgInitData(){
+    return (window.Telegram && window.Telegram.WebApp) ? (window.Telegram.WebApp.initData || "") : "";
+  }
+  function apiFetch(path, method, body){
+    return fetch(API_BASE + path, {
+      method: method || "GET",
+      headers: {"Content-Type": "application/json", "X-Telegram-Init-Data": tgInitData()},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(data){
+        if(!r.ok || data.ok === false) throw new Error(data.error || "حدث خطأ، حاول بعد قليل");
+        return data;
+      });
+    });
+  }
+  function applyServerState(s){
+    if(!s) return;
+    state.balance = s.balance; state.level = s.level; state.verified = s.verified;
+    state.referrals = s.referrals; state.extraSpins = s.wheel.extra_spins;
+    state.adsWatched = s.ads.watched_today; state.apiTasks = s.tasks || [];
+    state.mining = s.mining.status;
+    state.mineEnd = s.mining.ends_at ? s.mining.ends_at * 1000 : 0;
+    state.sessionReward = s.mining.reward || rewardFor(s.level);
+    state.dailyStreak = s.daily.streak;
+    state.dailyEnd = s.daily.next_at ? s.daily.next_at * 1000 : 0;
+    state.wheelEnd = s.wheel.next_at ? s.wheel.next_at * 1000 : 0;
+    $("statRefs").textContent = s.referrals;
+    $("friendsVerified").textContent = s.referrals;
+    $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
+    $("dailyReward").innerHTML = "+" + s.daily.next_reward + " <small>NIC</small>";
+    var db = $("btnDaily");
+    if(state.dailyEnd > Date.now()){ db.disabled = true; db.classList.add("done"); db.textContent = "تم الاستلام"; }
+    else { db.disabled = false; db.classList.remove("done"); db.textContent = "استلام"; }
+    for(var i=0;i<state.apiTasks.length;i++){
+      var t = state.apiTasks[i];
+      if(t.title.indexOf("القناة") >= 0 && t.done){
+        state.channelDone = true;
+        var cb = $("btnChannel"); cb.disabled = true; cb.classList.add("done"); cb.textContent = "تم ✓";
+        $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
+      }
+    }
+    if(state.verified){
+      $("shieldBox").classList.add("ok");
+      $("verifyTitle").textContent = "المحفظة موثّقة";
+      $("verifySub").textContent = "حسابك موثّق · السحب والترقيات والإحالات مفتوحة";
+      var vb = $("btnVerify"); vb.innerHTML = "تم التوثيق بنجاح"; vb.disabled = true;
+    }
+    renderBalance(false); renderLevel(); renderAds(); renderExtraSpins(); renderVerifyTask();
+    tickMining(); tickWheel();
+  }
+  function apiPost(path, body, onOk){
+    return apiFetch(path, "POST", body || {}).then(function(data){
+      applyServerState(data.state);
+      if(onOk) onOk(data);
+      return data;
+    }).catch(function(e){ toast(e.message); });
   }
 
   /* ---------- modal ---------- */
@@ -834,7 +898,7 @@
       title.textContent = "التعدين جارٍ…";
       sub.textContent = "مكافأة الجلسة " + fmt(state.sessionReward) + " NIC عند الانتهاء";
       status.textContent = "جلسة جارية"; status.className = "mine-status on";
-      $("btnSimulateEnd").hidden = false;
+      $("btnSimulateEnd").hidden = !!API_BASE;
       $("navMine").classList.add("mining");
     } else {
       btn.classList.add("claim");
@@ -868,6 +932,16 @@
     $("mineEarned").innerHTML = '<span class="num ltr">' + fmt(earned) + ' / ' + fmt(state.sessionReward) + ' NIC</span> · ' + Math.floor(pct) + '%';
   }
   $("btnMine").addEventListener("click", function(){
+    if(API_BASE){
+      if(state.mining === "idle"){
+        apiPost("/api/start-mining", {}, function(){ toast("بدأت جلسة التعدين! عد بعد 24 ساعة لاستلام مكافأتك."); });
+      } else if(state.mining === "running"){
+        toast("الجلسة جارية، يتبقى " + fmtTime(state.mineEnd - Date.now()) + " على انتهائها.");
+      } else {
+        apiPost("/api/claim", {}, function(d){ toast("مبروك! أُضيفت " + fmt(d.claimed || 0) + " NIC إلى رصيدك."); });
+      }
+      return;
+    }
     if(state.mining === "idle"){
       state.mining = "running";
       state.sessionReward = rewardFor(state.level);
@@ -904,6 +978,10 @@
     openModal("الترقية إلى المستوى " + next + " بعملاتك",
       "رح ينخصم <b>" + fmt(cost) + " NIC</b> من رصيدك، وتصبح مكافأة جلستك <b>" + fmt(rewardFor(next)) + " NIC</b> كل 24 ساعة بدل " + fmt(rewardFor(state.level)) + " NIC.",
       fmt(cost) + " NIC", "تأكيد الترقية", function(){
+        if(API_BASE){
+          apiPost("/api/upgrade-coins", {}, function(){ toast("تمت الترقية إلى المستوى " + next + "!"); });
+          return;
+        }
         state.balance -= cost;
         state.level = next;
         renderBalance(true);
@@ -912,6 +990,7 @@
       });
   });
   $("btnUpgrade").addEventListener("click", function(){
+    if(API_BASE){ toast("الترقية بـ TON تتم حاليًا من البوت بأمر /buy_level بعد الدفع."); return; }
     if(state.level >= 100) return;
     var price = priceFor(state.level), next = state.level + 1;
     if(!state.verified){
@@ -931,6 +1010,11 @@
 
   /* ---------- daily login ---------- */
   $("btnDaily").addEventListener("click", function(){
+    if(API_BASE){
+      if(Date.now() < state.dailyEnd) return;
+      apiPost("/api/daily", {}, function(d){ toast("أُضيفت مكافأة الدخول اليومي: +" + d.reward + " NIC (يوم " + d.streak + " على التوالي)"); });
+      return;
+    }
     if(Date.now() < state.dailyEnd) return;
     state.dailyStreak += 1;
     var reward = 10 * state.dailyStreak;
@@ -940,6 +1024,14 @@
     addBalance(reward, "أُضيفت مكافأة الدخول اليومي: +" + reward + " NIC (يوم " + state.dailyStreak + " على التوالي، وبكرا +" + (reward + 10) + ")");
   });
   $("btnChannel").addEventListener("click", function(){
+    if(API_BASE){
+      if(state.channelDone) return;
+      var task = null;
+      for(var i=0;i<state.apiTasks.length;i++) if(state.apiTasks[i].title.indexOf("القناة") >= 0) task = state.apiTasks[i];
+      if(!task){ toast("المهمة غير متاحة حاليًا."); return; }
+      apiPost("/api/task/complete", {task_id: task.id}, function(){ toast("مبروك! أُضيفت مكافأة الانضمام إلى القناة: +30 NIC"); });
+      return;
+    }
     if(state.channelDone) return;
     state.channelDone = true;
     this.disabled = true; this.classList.add("done"); this.textContent = "تم ✓";
@@ -994,6 +1086,31 @@
     $("friendsSpins").textContent = state.extraSpins;
   }
   $("btnSpin").addEventListener("click", function(){
+    if(API_BASE){
+      if(state.wheelSpinning) return;
+      if(Date.now() < state.wheelEnd && state.extraSpins <= 0) return;
+      var btn = this;
+      state.wheelSpinning = true; btn.disabled = true;
+      $("wheelResult").textContent = "العجلة تدور…";
+      apiFetch("/api/spin", "POST", {}).then(function(data){
+        var chosen = SEGMENTS[0];
+        for(var i=0;i<SEGMENTS.length;i++) if(SEGMENTS[i].prize === data.prize) chosen = SEGMENTS[i];
+        var span = chosen.end - chosen.start;
+        var targetAngle = chosen.start + span * (0.25 + Math.random() * 0.5);
+        var currentMod = ((state.wheelRotation % 360) + 360) % 360;
+        state.wheelRotation += 360 * 5 + (((360 - targetAngle) % 360) - currentMod + 360) % 360;
+        $("wheel").style.transform = "rotate(" + state.wheelRotation + "deg)";
+        setTimeout(function(){
+          state.wheelSpinning = false;
+          applyServerState(data.state);
+          $("wheelResult").textContent = "ربحت " + data.prize + " NIC!";
+          toast("مبروك! ربحت " + data.prize + " NIC من عجلة الحظ.");
+        }, 4750);
+      }).catch(function(e){
+        state.wheelSpinning = false; $("wheelResult").textContent = ""; tickWheel(); toast(e.message);
+      });
+      return;
+    }
     if(state.wheelSpinning) return;
     var dailyAvailable = Date.now() >= state.wheelEnd;
     if(!dailyAvailable && state.extraSpins <= 0) return;
@@ -1080,6 +1197,10 @@
     $("btnWatchAdText").textContent = "جارٍ عرض الإعلان…";
     AdController.show().then(function(){
       state.adsWatching = false;
+      if(API_BASE){
+        apiPost("/api/ad", {}, function(){ toast("انتهى الإعلان: +1 NIC"); });
+        return;
+      }
       state.adsWatched = Math.min(100, state.adsWatched + 1);
       renderAds();
       addBalance(1, state.adsWatched >= 100
@@ -1118,6 +1239,7 @@
   }
   $("btnVerify").addEventListener("click", function(){
     if(state.verified){ toast("محفظتك موثّقة بالفعل."); return; }
+    if(API_BASE){ toast("توثيق المحفظة يتم حاليًا من البوت بأمر /verify بعد دفع 0.06 TON."); return; }
     openModal("توثيق المحفظة",
       "التوثيق بيعطيك مكافأة <b>100 NIC</b> فوراً، وبيفتح لك <b>السحب</b> و<b>ترقيات المستوى</b> و<b>مكافآت الإحالة</b>، ويمنع الإحالات الوهمية لأن كل محفظة ترتبط بحساب واحد فقط.<br>في هذا النموذج التوثيق محاكاة، ولا يُطلب أي دفع حقيقي.",
       "0.06 TON", "محاكاة التوثيق", function(){
@@ -1138,7 +1260,14 @@
     if(amount > state.balance){ toast("المبلغ أكبر من رصيدك الحالي (" + fmt(state.balance) + " NIC)."); return; }
     openModal("تأكيد طلب السحب",
       "سيُخصم المبلغ من رصيدك ويُرسل الطلب إلى <b>مراجعة يدوية</b> من الإدارة. إذا رُفض الطلب يعود المبلغ إلى رصيدك.<br>في هذا النموذج الطلب محاكاة فقط.",
-      fmt(amount) + " NIC", "إرسال الطلب (محاكاة)", function(){
+      fmt(amount) + " NIC", API_BASE ? "إرسال الطلب" : "إرسال الطلب (محاكاة)", function(){
+        if(API_BASE){
+          apiPost("/api/withdraw", {amount: amount}, function(d){
+            $("withdrawAmount").value = "";
+            toast("أُرسل طلب سحب " + fmt(amount) + " NIC (رقم " + d.withdrawal_id + ")، وهو قيد المراجعة اليدوية.");
+          });
+          return;
+        }
         state.balance -= amount;
         renderBalance(true);
         var hist = $("withdrawHistory");
@@ -1164,6 +1293,7 @@
   });
 
   $("btnSimFriend").addEventListener("click", function(){
+    if(API_BASE){ toast("شارك رابط دعوتك، وستحصل على لفتين عند توثيق صديقك محفظته."); return; }
     state.referrals += 1;
     state.extraSpins += 2;
     $("statRefs").textContent = state.referrals;
@@ -1176,6 +1306,11 @@
   /* ---------- init & ticker ---------- */
   renderBalance(false);
   renderLevel();
+  if(API_BASE){
+    if(window.Telegram && window.Telegram.WebApp){ window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
+    apiFetch("/api/state").then(function(d){ applyServerState(d.state); })
+      .catch(function(e){ toast(e.message); });
+  }
   renderAds();
   renderExtraSpins();
   tickMining(); tickWheel();
