@@ -43,6 +43,9 @@ logger = logging.getLogger(__name__)
 # رابط التطبيق المصغّر الرسمي (قابل للتجاوز بمتغير MINI_APP_URL)
 DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 
+# حساب الإدارة الذي يتواصل معه المستخدمون عند الحظر أو طلب الدعم
+ADMIN_CONTACT_URL = "https://t.me/LEGEND_L17"
+
 # رسائل خطأ عربية واضحة لكل رمز خطأ من منطق البوت
 ERROR_MESSAGES = {
     "unauthorized": "بيانات تسجيل الدخول من تيليجرام غير صالحة أو منتهية. أعد فتح التطبيق من البوت.",
@@ -273,7 +276,28 @@ def create_app(
     def error(code: str, status: int | None = None):
         if status is None:
             status = 403 if code in FORBIDDEN_CODES else 400
-        return jsonify(ok=False, code=code, error=ERROR_MESSAGES.get(code, code)), status
+        payload = {
+            "ok": False,
+            "code": code,
+            "error": ERROR_MESSAGES.get(code, code),
+        }
+        if code == "banned":
+            payload["contact_url"] = ADMIN_CONTACT_URL
+        return jsonify(payload), status
+
+    def annotate_admin_users(users: list[dict]) -> list[dict]:
+        """يعلّم حسابات الإدارة في القوائم حتى لا تظهر لها أزرار حظر."""
+        for user in users:
+            user["is_admin"] = user.get("telegram_id") in app.config["ADMIN_IDS"]
+        return users
+
+    def unban_admin_if_needed(telegram_id: int, state):
+        """حساب الإدارة لا يُحظر أبدًا؛ يُفك أي حظر قديم عند أول طلب."""
+        if telegram_id in app.config["ADMIN_IDS"] and state.is_banned:
+            ok, _ = store.set_banned(telegram_id, False)
+            if ok:
+                return store.get_user(telegram_id)
+        return state
 
     def state_payload(telegram_id: int) -> dict:
         now = time.time()
@@ -290,6 +314,7 @@ def create_app(
         return {
             "telegram_id": s.telegram_id,
             "is_admin": telegram_id in app.config["ADMIN_IDS"],
+            "admin_contact_url": ADMIN_CONTACT_URL,
             "is_banned": s.is_banned,
             "is_flagged": s.is_flagged,
             "balance": s.balance,
@@ -386,6 +411,7 @@ def create_app(
             username=(str(user["username"]) if user.get("username") else None),
             first_name=(str(user["first_name"]) if user.get("first_name") else None),
         )
+        state = unban_admin_if_needed(user["id"], state)
         g.telegram_user = user
         g.is_banned = state.is_banned
         return user["id"]
@@ -437,7 +463,10 @@ def create_app(
         uid, err = auth_or_error(admin=True)
         if err is not None:
             return err
-        return jsonify(ok=True, code="ok", users=store.list_flagged_users())
+        return jsonify(
+            ok=True, code="ok",
+            users=annotate_admin_users(store.list_flagged_users()),
+        )
 
     @app.get("/api/admin/users")
     def api_admin_users():
@@ -449,7 +478,10 @@ def create_app(
             limit = int(request.args.get("limit", 200))
         except ValueError:
             limit = 200
-        return jsonify(ok=True, code="ok", users=store.list_users(limit))
+        return jsonify(
+            ok=True, code="ok",
+            users=annotate_admin_users(store.list_users(limit)),
+        )
 
     @app.post("/api/admin/ban")
     def api_admin_ban():
@@ -469,8 +501,8 @@ def create_app(
             return error(code, 404)
         return jsonify(
             ok=True, code=code, telegram_id=target, banned=banned,
-            users=store.list_flagged_users(),
-            all_users=store.list_users(),
+            users=annotate_admin_users(store.list_flagged_users()),
+            all_users=annotate_admin_users(store.list_users()),
         )
 
     @app.post("/api/admin/flag")
@@ -489,8 +521,8 @@ def create_app(
             return error(code, 404)
         return jsonify(
             ok=True, code=code, telegram_id=target, flagged=flagged,
-            users=store.list_flagged_users(),
-            all_users=store.list_users(),
+            users=annotate_admin_users(store.list_flagged_users()),
+            all_users=annotate_admin_users(store.list_users()),
         )
 
     @app.post("/api/start-mining")
@@ -592,15 +624,26 @@ def create_app(
     # ---------- أوامر البوت النصية عبر Telegram Webhook ----------
     # Render يشغّل server.py فقط، فالأوامر النصية تُعالج هنا بدل bot.py
     # وبنفس قاعدة البيانات والمنطق.
-    def send_telegram(chat_id: int, text: str, with_app_button: bool = False):
+    def send_telegram(
+        chat_id: int,
+        text: str,
+        with_app_button: bool = False,
+        with_contact_button: bool = False,
+    ):
         payload: dict = {"chat_id": chat_id, "text": text}
+        keyboard = []
         if with_app_button:
-            payload["reply_markup"] = {
-                "inline_keyboard": [[{
-                    "text": "⛏️ افتح NICO Mining",
-                    "url": app.config["MINI_APP_URL"],
-                }]]
-            }
+            keyboard.append([{
+                "text": "⛏️ افتح NICO Mining",
+                "url": app.config["MINI_APP_URL"],
+            }])
+        if with_contact_button:
+            keyboard.append([{
+                "text": "💬 تواصل مع الإدارة",
+                "url": ADMIN_CONTACT_URL,
+            }])
+        if keyboard:
+            payload["reply_markup"] = {"inline_keyboard": keyboard}
         try:
             app.config["TELEGRAM_SENDER"]("sendMessage", payload)
         except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
@@ -643,9 +686,14 @@ def create_app(
                 str(sender["first_name"]) if sender.get("first_name") else None
             ),
         )
+        state = unban_admin_if_needed(user_id, state)
 
         if state.is_banned:
-            send_telegram(chat_id, ERROR_MESSAGES["banned"])
+            send_telegram(
+                chat_id,
+                ERROR_MESSAGES["banned"],
+                with_contact_button=True,
+            )
             return jsonify(ok=True, code="banned")
 
         tier_name, tier_icon = store.tier_for_level(state.level)
