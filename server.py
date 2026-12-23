@@ -20,8 +20,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qsl
 
 from flask import Flask, g, jsonify, request
@@ -33,7 +36,12 @@ try:  # اختياري: على الاستضافة تأتي المتغيرات م
 except ImportError:  # pragma: no cover
     pass
 
-from mining import MiningStore
+from mining import MiningStore, format_amount, format_duration
+
+logger = logging.getLogger(__name__)
+
+# رابط التطبيق المصغّر الرسمي (قابل للتجاوز بمتغير MINI_APP_URL)
+DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 
 # رسائل خطأ عربية واضحة لكل رمز خطأ من منطق البوت
 ERROR_MESSAGES = {
@@ -148,16 +156,90 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int) -> dict | N
     return user
 
 
+def telegram_api_call(bot_token: str, method: str, payload: dict) -> dict | None:
+    """ينادي Telegram Bot API عبر HTTPS؛ يرجع الرد أو None عند الفشل.
+
+    لا يرفع استثناء أبدًا حتى لا يكسر تشغيل الخادم أو رد الـwebhook.
+    """
+    if not bot_token:
+        return None
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{bot_token}/{method}",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode() or "{}")
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+        logger.warning("Telegram API %s failed: %s", method, exc)
+        return None
+
+
+def register_telegram_webhook(
+    bot_token: str,
+    public_url: str,
+    secret: str = "",
+    api_call=None,
+) -> bool:
+    """يسجّل /telegram/webhook عند تيليجرام؛ الفشل لا يكسر التشغيل."""
+    public_url = (public_url or "").strip().rstrip("/")
+    if not bot_token or not public_url:
+        return False
+    payload: dict = {
+        "url": f"{public_url}/telegram/webhook",
+        "allowed_updates": ["message"],
+    }
+    if secret:
+        payload["secret_token"] = secret
+    call = api_call or (lambda method, data: telegram_api_call(bot_token, method, data))
+    try:
+        result = call("setWebhook", payload)
+    except Exception as exc:  # لا نكسر بدء الخادم أبدًا
+        logger.warning("setWebhook failed: %s", exc)
+        return False
+    ok = bool(result and result.get("ok"))
+    if ok:
+        logger.info("Telegram webhook registered: %s", payload["url"])
+    else:
+        logger.warning("setWebhook not confirmed: %s", result)
+    return ok
+
+
 def create_app(
     store: MiningStore | None = None,
     bot_token: str | None = None,
     admin_ids: set[int] | None = None,
+    webhook_secret: str | None = None,
+    public_url: str | None = None,
+    mini_app_url: str | None = None,
+    telegram_sender=None,
 ) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
     app.config["ADMIN_IDS"] = admin_ids if admin_ids is not None else env_admin_ids()
     app.config["BOT_TOKEN"] = (
         bot_token if bot_token is not None else os.environ.get("BOT_TOKEN", "").strip()
+    )
+    app.config["TELEGRAM_WEBHOOK_SECRET"] = (
+        webhook_secret
+        if webhook_secret is not None
+        else os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    )
+    app.config["PUBLIC_URL"] = (
+        public_url
+        if public_url is not None
+        else os.environ.get("PUBLIC_URL", "").strip()
+    )
+    app.config["MINI_APP_URL"] = (
+        mini_app_url
+        or os.environ.get("MINI_APP_URL", "").strip()
+        or DEFAULT_MINI_APP_URL
+    )
+    # مرسِل قابل للحقن في الاختبارات: (method, payload) -> dict | None
+    app.config["TELEGRAM_SENDER"] = telegram_sender or (
+        lambda method, data: telegram_api_call(app.config["BOT_TOKEN"], method, data)
     )
     app.config["INIT_DATA_MAX_AGE"] = int(env_float("INIT_DATA_MAX_AGE", 86400))
     app.config["ALLOWED_ORIGINS"] = {
@@ -507,6 +589,142 @@ def create_app(
         ok, code, payment_id = store.submit_verification(uid, wallet, tx_hash)
         return result_response(ok, code, uid, payment_id=payment_id)
 
+    # ---------- أوامر البوت النصية عبر Telegram Webhook ----------
+    # Render يشغّل server.py فقط، فالأوامر النصية تُعالج هنا بدل bot.py
+    # وبنفس قاعدة البيانات والمنطق.
+    def send_telegram(chat_id: int, text: str, with_app_button: bool = False):
+        payload: dict = {"chat_id": chat_id, "text": text}
+        if with_app_button:
+            payload["reply_markup"] = {
+                "inline_keyboard": [[{
+                    "text": "⛏️ افتح NICO Mining",
+                    "url": app.config["MINI_APP_URL"],
+                }]]
+            }
+        try:
+            app.config["TELEGRAM_SENDER"]("sendMessage", payload)
+        except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
+            logger.warning("sendMessage failed: %s", exc)
+
+    @app.post("/telegram/webhook")
+    def telegram_webhook():
+        secret = app.config["TELEGRAM_WEBHOOK_SECRET"]
+        if secret:
+            received = request.headers.get(
+                "X-Telegram-Bot-Api-Secret-Token", ""
+            )
+            if not hmac.compare_digest(received, secret):
+                return jsonify(ok=False, code="forbidden"), 403
+        update = request.get_json(silent=True) or {}
+        message = update.get("message") or {}
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        text = str(message.get("text") or "").strip()
+        user_id = sender.get("id")
+        chat_id = chat.get("id")
+        if not isinstance(user_id, int) or not isinstance(chat_id, int) or not text:
+            return jsonify(ok=True, code="ignored")
+
+        parts = text.split()
+        command = parts[0].lower().split("@")[0]
+        args = parts[1:]
+
+        referred_by = None
+        if command == "/start" and args and args[0].startswith("ref_"):
+            try:
+                referred_by = int(args[0][4:])
+            except ValueError:
+                referred_by = None
+        state = store.ensure_user(
+            user_id,
+            referred_by=referred_by,
+            username=(str(sender["username"]) if sender.get("username") else None),
+            first_name=(
+                str(sender["first_name"]) if sender.get("first_name") else None
+            ),
+        )
+
+        if state.is_banned:
+            send_telegram(chat_id, ERROR_MESSAGES["banned"])
+            return jsonify(ok=True, code="banned")
+
+        tier_name, tier_icon = store.tier_for_level(state.level)
+        if command == "/start":
+            name = str(sender.get("first_name") or "").strip()
+            greeting = f"أهلًا {name} 👋\n\n" if name else "أهلًا فيك 👋\n\n"
+            send_telegram(
+                chat_id,
+                greeting
+                + "⛏️ هاد بوت NICO Mining — عدّن عملة Nicotine كل 24 ساعة.\n"
+                + f"• مكافأة مستواك الحالي ({state.level}): "
+                + f"{format_amount(store.reward_for_level(state.level))} NIC\n"
+                + f"• رصيدك: {format_amount(state.balance)} NIC\n"
+                + f"• الحد الأدنى للسحب: {format_amount(store.min_withdrawal)} NIC "
+                + "للموثّقين فقط، والسحب يفتح 1 يناير.\n\n"
+                + "اضغط الزر تحت لفتح التطبيق وبدء التعدين.",
+                with_app_button=True,
+            )
+        elif command == "/balance":
+            send_telegram(
+                chat_id,
+                f"💰 رصيدك: {format_amount(state.balance)} NIC\n"
+                f"📈 المستوى: {state.level} من {store.max_level} "
+                f"({tier_icon} {tier_name})\n"
+                f"✅ التوثيق: {'موثّق' if state.verified else 'غير موثّق'}\n"
+                f"👥 الأصدقاء المدعوون: {store.referral_count(user_id)}\n"
+                f"🎡 دورات عجلة إضافية: {state.wheel_spins}",
+                with_app_button=True,
+            )
+        elif command == "/mine":
+            left = store.seconds_left(state)
+            if left is None:
+                reply_text = (
+                    "ما في جلسة تعدين شغّالة حاليًا.\n"
+                    f"مكافأة مستواك ({state.level}): "
+                    f"{format_amount(store.reward_for_level(state.level))} NIC "
+                    "كل 24 ساعة.\nافتح التطبيق واضغط «بدء التعدين»."
+                )
+            elif left == 0:
+                reply_text = (
+                    "🎁 جلستك خلصت! مكافأتك "
+                    f"{format_amount(state.session_reward or 0)} NIC "
+                    "جاهزة للاستلام من التطبيق."
+                )
+            else:
+                reply_text = (
+                    "⛏️ التعدين شغّال.\n"
+                    f"باقي: {format_duration(left)}\n"
+                    f"المكافأة عند الاستلام: "
+                    f"{format_amount(state.session_reward or 0)} NIC"
+                )
+            send_telegram(chat_id, reply_text, with_app_button=True)
+        elif command == "/invite":
+            link = f"{app.config['MINI_APP_URL']}?startapp=ref_{user_id}"
+            send_telegram(
+                chat_id,
+                "👥 رابط دعوتك الشخصي:\n"
+                f"{link}\n\n"
+                f"بتحصل على {store.referral_wheel_spins} دورة عجلة حظ "
+                "إضافية عن كل صديق بيوثّق محفظته. الإحالات مفتوحة بلا حد.",
+            )
+        elif command == "/help":
+            send_telegram(
+                chat_id,
+                "الأوامر:\n"
+                "/start البداية — /balance الرصيد\n"
+                "/mine حالة التعدين — /invite رابط الدعوة\n\n"
+                "بقية الشغل (التعدين والمهام والعجلة والسحب) داخل التطبيق.",
+                with_app_button=True,
+            )
+        else:
+            send_telegram(
+                chat_id,
+                "افتح تطبيق NICO Mining من الزر تحت لتعدّن وتشوف رصيدك "
+                "ومهامك.\nالأوامر المتاحة: /start /balance /mine /invite",
+                with_app_button=True,
+            )
+        return jsonify(ok=True, code="ok")
+
     @app.errorhandler(404)
     def not_found(_e):
         return error("not_found", 404)
@@ -514,6 +732,16 @@ def create_app(
     @app.errorhandler(500)
     def server_error(_e):
         return error("server_error", 500)
+
+    # تسجيل الـwebhook عند بدء الخادم إذا ضُبط PUBLIC_URL (رابط Render).
+    # الفشل يُسجَّل فقط ولا يكسر التشغيل.
+    if app.config["PUBLIC_URL"] and app.config["BOT_TOKEN"]:
+        register_telegram_webhook(
+            app.config["BOT_TOKEN"],
+            app.config["PUBLIC_URL"],
+            secret=app.config["TELEGRAM_WEBHOOK_SECRET"],
+            api_call=app.config["TELEGRAM_SENDER"],
+        )
 
     return app
 
