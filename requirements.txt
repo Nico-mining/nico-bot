@@ -1,2 +1,4 @@
-python-telegram-bot==21.8
-Flask==3.0.0
+python-telegram-bot>=21,<23
+python-dotenv>=1.0
+flask>=3.0,<4
+gunicorn>=22,<24

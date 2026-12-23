@@ -1,0 +1,763 @@
+"""Core logic for the @samr1bot mining bot (v2).
+
+Rules implemented from the owner's spec:
+- Mining session: 24 hours. Reward by level: level 1 = 750 coins,
+  +250 coins per extra level (level 2 = 1000), up to level 100 (25500). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
+- Wallet verification costs 0.06 TON and pays a one-time 100-coin bonus.
+  Only verified users can withdraw or upgrade their level,
+  and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
+- Ads: up to 100 ads per day, 1 coin per ad.
+- Minimum withdrawal: 3000 coins, verified users only.
+- Daily login reward, lucky wheel, and ad tasks.
+- Level upgrades have two paths: pay with earned coins (1000 coins for
+  level 1 -> 2, +100 per upgrade, up to 10800 for 99 -> 100), or pay
+  instantly with TON (1 TON for the first upgrade up to 20 TON for the last).
+
+Payments are NOT auto-verified on-chain in this version: the user submits
+the wallet address + transaction hash, and an admin approves it after
+checking the transaction. Withdrawals are likewise manual requests.
+All amounts are configurable so the economics can be tuned without code.
+"""
+
+from __future__ import annotations
+
+import random
+import sqlite3
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator
+
+
+@dataclass
+class UserState:
+    telegram_id: int
+    balance: float
+    level: int
+    verified_wallet: str | None
+    session_started_at: float | None
+    session_ends_at: float | None
+    session_reward: float | None
+    referred_by: int | None
+    referral_bonus_paid: bool
+    total_claims: int
+    last_daily_at: float | None
+    last_wheel_at: float | None
+    wheel_spins: int = 0
+    daily_streak: int = 0
+
+    @property
+    def verified(self) -> bool:
+        return bool(self.verified_wallet)
+
+
+class MiningStore:
+    def __init__(
+        self,
+        db_path: str | Path = "mining.db",
+        session_hours: float = 24.0,
+        base_reward: float = 750.0,
+        level_reward_step: float = 250.0,
+        max_level: int = 100,
+        referral_wheel_spins: int = 2,
+        min_withdrawal: float = 3000.0,
+        verification_ton: float = 0.06,
+        verification_reward: float = 100.0,
+        level_price_start_ton: float = 1.0,
+        level_price_max_ton: float = 99.0,
+        level_upgrade_coin_base: float = 1000.0,
+        level_upgrade_coin_step: float = 100.0,
+        ad_daily_limit: int = 100,
+        ad_reward: float = 1.0,
+        daily_login_reward: float = 10.0,
+        wheel_cooldown_hours: float = 24.0,
+        wheel_prizes: tuple[float, ...] = (5, 10, 15, 25, 50),
+        wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
+    ) -> None:
+        self.db_path = str(db_path)
+        self.session_seconds = session_hours * 3600
+        self.base_reward = base_reward
+        self.level_reward_step = level_reward_step
+        self.max_level = max_level
+        self.referral_wheel_spins = referral_wheel_spins
+        self.min_withdrawal = min_withdrawal
+        self.verification_ton = verification_ton
+        self.verification_reward = verification_reward
+        self.level_price_start_ton = level_price_start_ton
+        self.level_price_max_ton = level_price_max_ton
+        self.level_upgrade_coin_base = level_upgrade_coin_base
+        self.level_upgrade_coin_step = level_upgrade_coin_step
+        self.ad_daily_limit = ad_daily_limit
+        self.ad_reward = ad_reward
+        self.daily_login_reward = daily_login_reward
+        self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
+        self.wheel_prizes = wheel_prizes
+        self.wheel_weights = wheel_weights
+        self._init_db()
+
+    # ---------- infrastructure ----------
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+
+    def _init_db(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    telegram_id INTEGER PRIMARY KEY,
+                    balance REAL NOT NULL DEFAULT 0,
+                    level INTEGER NOT NULL DEFAULT 1,
+                    verified_wallet TEXT UNIQUE,
+                    session_started_at REAL,
+                    session_ends_at REAL,
+                    session_reward REAL,
+                    referred_by INTEGER,
+                    referral_bonus_paid INTEGER NOT NULL DEFAULT 0,
+                    total_claims INTEGER NOT NULL DEFAULT 0,
+                    last_daily_at REAL,
+                    last_wheel_at REAL,
+                    wheel_spins INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS payments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    telegram_id INTEGER NOT NULL,
+                    purpose TEXT NOT NULL,          -- 'verify' or 'level'
+                    amount_ton REAL NOT NULL,
+                    wallet TEXT,
+                    tx_hash TEXT NOT NULL UNIQUE,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at REAL NOT NULL,
+                    decided_at REAL
+                );
+                CREATE TABLE IF NOT EXISTS withdrawals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    telegram_id INTEGER NOT NULL,
+                    amount REAL NOT NULL,
+                    wallet TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at REAL NOT NULL,
+                    decided_at REAL
+                );
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    url TEXT NOT NULL DEFAULT '',
+                    reward REAL NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS ad_views (
+                    telegram_id INTEGER NOT NULL,
+                    day TEXT NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (telegram_id, day)
+                );
+                CREATE TABLE IF NOT EXISTS user_tasks (
+                    telegram_id INTEGER NOT NULL,
+                    task_id INTEGER NOT NULL,
+                    completed_at REAL NOT NULL,
+                    PRIMARY KEY (telegram_id, task_id)
+                );
+                """
+            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+            if "wheel_spins" not in cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN wheel_spins"
+                    " INTEGER NOT NULL DEFAULT 0"
+                )
+            if "daily_streak" not in cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN daily_streak"
+                    " INTEGER NOT NULL DEFAULT 0"
+                )
+
+    # ---------- economics ----------
+
+    def reward_for_level(self, level: int) -> float:
+        level = max(1, min(level, self.max_level))
+        return self.base_reward + (level - 1) * self.level_reward_step
+
+    @staticmethod
+    def tier_for_level(level: int) -> tuple[str, str]:
+        tiers = [("برونز", "🥉"), ("فضة", "🥈"), ("ذهب", "🥇"), ("بلاتين", "💠"), ("ألماس", "💎")]
+        return tiers[min(4, max(0, (level - 1) // 20))]
+
+    def price_for_next_level(self, current_level: int) -> float | None:
+        """TON price to upgrade from current_level to the next one."""
+        if current_level >= self.max_level:
+            return None
+        upgrades = self.max_level - 1  # level 1 -> 2 ... 99 -> 100
+        if upgrades <= 1:
+            return self.level_price_start_ton
+        step = (self.level_price_max_ton - self.level_price_start_ton) / (upgrades - 1)
+        return round(self.level_price_start_ton + (current_level - 1) * step, 4)
+
+    def coin_price_for_next_level(self, current_level: int) -> float | None:
+        """Coin (NIC) price to upgrade: 1000 for 1->2, +100 each upgrade."""
+        if current_level >= self.max_level:
+            return None
+        return self.level_upgrade_coin_base + self.level_upgrade_coin_step * (current_level - 1)
+
+    def upgrade_with_coins(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str, UserState]:
+        """Upgrade one level paying with earned coins; verified users only."""
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            cost = self.coin_price_for_next_level(row["level"])
+            if not row["verified_wallet"]:
+                result = (False, "not_verified")
+            elif cost is None:
+                result = (False, "max_level")
+            elif row["balance"] < cost:
+                result = (False, "insufficient_balance")
+            else:
+                conn.execute(
+                    "UPDATE users SET balance = balance - ?, level = level + 1"
+                    " WHERE telegram_id = ?",
+                    (cost, telegram_id),
+                )
+                result = (True, "upgraded")
+        return result[0], result[1], self.get_user(telegram_id)
+
+    # ---------- users ----------
+
+    def ensure_user(
+        self,
+        telegram_id: int,
+        referred_by: int | None = None,
+        now: float | None = None,
+    ) -> UserState:
+        now = time.time() if now is None else now
+        if referred_by == telegram_id:
+            referred_by = None
+        with self._tx() as conn:
+            if referred_by is not None:
+                exists = conn.execute(
+                    "SELECT 1 FROM users WHERE telegram_id = ?", (referred_by,)
+                ).fetchone()
+                if not exists:
+                    referred_by = None
+            conn.execute(
+                "INSERT OR IGNORE INTO users (telegram_id, referred_by, created_at)"
+                " VALUES (?, ?, ?)",
+                (telegram_id, referred_by, now),
+            )
+        return self.get_user(telegram_id)
+
+    @staticmethod
+    def _state(row: sqlite3.Row) -> UserState:
+        return UserState(
+            telegram_id=row["telegram_id"],
+            balance=row["balance"],
+            level=row["level"],
+            verified_wallet=row["verified_wallet"],
+            session_started_at=row["session_started_at"],
+            session_ends_at=row["session_ends_at"],
+            session_reward=row["session_reward"],
+            referred_by=row["referred_by"],
+            referral_bonus_paid=bool(row["referral_bonus_paid"]),
+            total_claims=row["total_claims"],
+            last_daily_at=row["last_daily_at"],
+            last_wheel_at=row["last_wheel_at"],
+            wheel_spins=row["wheel_spins"] if "wheel_spins" in row.keys() else 0,
+            daily_streak=row["daily_streak"] if "daily_streak" in row.keys() else 0,
+        )
+
+    def get_user(self, telegram_id: int) -> UserState:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"Unknown user: {telegram_id}")
+        return self._state(row)
+
+    def referral_count(self, telegram_id: int) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM users WHERE referred_by = ?",
+                (telegram_id,),
+            ).fetchone()
+        return int(row["n"])
+
+    # ---------- mining ----------
+
+    def start_session(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row["session_ends_at"] is not None:
+                result = (False, "already_mining" if now < row["session_ends_at"] else "claim_first")
+            else:
+                # Snapshot the reward so a mid-session upgrade cannot
+                # inflate the session that is already running.
+                conn.execute(
+                    "UPDATE users SET session_started_at = ?, session_ends_at = ?,"
+                    " session_reward = ? WHERE telegram_id = ?",
+                    (now, now + self.session_seconds,
+                     self.reward_for_level(row["level"]), telegram_id),
+                )
+                result = (True, "started")
+        return result[0], result[1], self.get_user(telegram_id)
+
+    def claim(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row["session_ends_at"] is None:
+                result = (False, "no_session")
+            elif now < row["session_ends_at"]:
+                result = (False, "not_ready")
+            else:
+                conn.execute(
+                    "UPDATE users SET balance = balance + ?,"
+                    " session_started_at = NULL, session_ends_at = NULL,"
+                    " session_reward = NULL, total_claims = total_claims + 1"
+                    " WHERE telegram_id = ?",
+                    (row["session_reward"] or 0, telegram_id),
+                )
+                result = (True, "claimed")
+        return result[0], result[1], self.get_user(telegram_id)
+
+    @staticmethod
+    def seconds_left(state: UserState, now: float | None = None) -> float | None:
+        if state.session_ends_at is None:
+            return None
+        now = time.time() if now is None else now
+        return max(0.0, state.session_ends_at - now)
+
+    # ---------- daily login & wheel ----------
+
+    def daily_login(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row["last_daily_at"] is not None and now - row["last_daily_at"] < 86400:
+                result = (False, "too_soon")
+            else:
+                # Streak: +10 coins each consecutive day (day 1 = 10, day 2 = 20, ...).
+                streak = row["daily_streak"] if "daily_streak" in row.keys() else 0
+                if row["last_daily_at"] is not None and now - row["last_daily_at"] < 2 * 86400:
+                    streak += 1
+                else:
+                    streak = 1
+                reward = self.daily_login_reward * streak
+                conn.execute(
+                    "UPDATE users SET balance = balance + ?, last_daily_at = ?,"
+                    " daily_streak = ? WHERE telegram_id = ?",
+                    (reward, now, streak, telegram_id),
+                )
+                result = (True, "claimed")
+        return result[0], result[1], self.get_user(telegram_id)
+
+    def spin_wheel(
+        self, telegram_id: int, now: float | None = None,
+        rng: random.Random | None = None,
+    ) -> tuple[bool, str, float, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        rng = rng or random.Random()
+        result: tuple[bool, str, float] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            daily_ready = (
+                row["last_wheel_at"] is None
+                or now - row["last_wheel_at"] >= self.wheel_cooldown_seconds
+            )
+            if not daily_ready and not row["wheel_spins"]:
+                result = (False, "too_soon", 0.0)
+            else:
+                prize = float(rng.choices(self.wheel_prizes, weights=self.wheel_weights)[0])
+                if daily_ready:
+                    conn.execute(
+                        "UPDATE users SET balance = balance + ?, last_wheel_at = ?"
+                        " WHERE telegram_id = ?",
+                        (prize, now, telegram_id),
+                    )
+                    result = (True, "won", prize)
+                else:
+                    # Extra spin earned from a verified referral.
+                    conn.execute(
+                        "UPDATE users SET balance = balance + ?,"
+                        " wheel_spins = wheel_spins - 1 WHERE telegram_id = ?",
+                        (prize, telegram_id),
+                    )
+                    result = (True, "won_extra", prize)
+        return result[0], result[1], result[2], self.get_user(telegram_id)
+
+    # ---------- ads (50 per day, 1 coin each) ----------
+
+    @staticmethod
+    def _day_key(now: float) -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+    def ads_watched_today(self, telegram_id: int, now: float | None = None) -> int:
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT count FROM ad_views WHERE telegram_id = ? AND day = ?",
+                (telegram_id, self._day_key(now)),
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def watch_ad(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str, int, UserState]:
+        """Credit 1 coin for an ad view, up to the daily limit.
+
+        Returns (ok, code, ads_left_today, state). Verifying that the ad
+        was really watched needs an ad network (e.g. Adsgram) callback;
+        this records the claim and enforces the cap.
+        """
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str, int] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT count FROM ad_views WHERE telegram_id = ? AND day = ?",
+                (telegram_id, self._day_key(now)),
+            ).fetchone()
+            watched = int(row["count"]) if row else 0
+            if watched >= self.ad_daily_limit:
+                result = (False, "daily_limit", 0)
+            else:
+                conn.execute(
+                    "INSERT INTO ad_views (telegram_id, day, count) VALUES (?, ?, 1)"
+                    " ON CONFLICT(telegram_id, day) DO UPDATE SET count = count + 1",
+                    (telegram_id, self._day_key(now)),
+                )
+                conn.execute(
+                    "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
+                    (self.ad_reward, telegram_id),
+                )
+                result = (True, "credited", self.ad_daily_limit - watched - 1)
+        return result[0], result[1], result[2], self.get_user(telegram_id)
+
+    # ---------- ad tasks ----------
+
+    def ensure_default_tasks(self, channel_url: str = "") -> None:
+        with self._tx() as conn:
+            exists = conn.execute(
+                "SELECT id FROM tasks WHERE title = ?", ("انضم إلى القناة",)
+            ).fetchone()
+            if exists is None:
+                conn.execute(
+                    "INSERT INTO tasks (title, url, reward) VALUES (?, ?, ?)",
+                    ("انضم إلى القناة", channel_url, 30),
+                )
+            elif channel_url:
+                conn.execute(
+                    "UPDATE tasks SET url = ? WHERE title = ?",
+                    (channel_url, "انضم إلى القناة"),
+                )
+
+    def add_task(self, title: str, url: str, reward: float) -> int:
+        with self._tx() as conn:
+            cur = conn.execute(
+                "INSERT INTO tasks (title, url, reward) VALUES (?, ?, ?)",
+                (title, url, reward),
+            )
+            return int(cur.lastrowid)
+
+    def list_tasks(self, telegram_id: int) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT t.id, t.title, t.url, t.reward,
+                       (ut.task_id IS NOT NULL) AS done
+                FROM tasks t
+                LEFT JOIN user_tasks ut
+                  ON ut.task_id = t.id AND ut.telegram_id = ?
+                WHERE t.active = 1 ORDER BY t.id
+                """,
+                (telegram_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def complete_task(
+        self, telegram_id: int, task_id: int, now: float | None = None
+    ) -> tuple[bool, str, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str] | None = None
+        with self._tx() as conn:
+            task = conn.execute(
+                "SELECT * FROM tasks WHERE id = ? AND active = 1", (task_id,)
+            ).fetchone()
+            if task is None:
+                result = (False, "no_task")
+            else:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO user_tasks"
+                    " (telegram_id, task_id, completed_at) VALUES (?, ?, ?)",
+                    (telegram_id, task_id, now),
+                )
+                if cur.rowcount == 0:
+                    result = (False, "already_done")
+                else:
+                    conn.execute(
+                        "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
+                        (task["reward"], telegram_id),
+                    )
+                    result = (True, "claimed")
+        return result[0], result[1], self.get_user(telegram_id)
+
+    # ---------- payments (verification & level upgrades) ----------
+
+    def submit_verification(
+        self, telegram_id: int, wallet: str, tx_hash: str,
+        now: float | None = None,
+    ) -> tuple[bool, str, int | None]:
+        now = time.time() if now is None else now
+        wallet = wallet.strip()
+        tx_hash = tx_hash.strip()
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row["verified_wallet"]:
+                return False, "already_verified", None
+            used = conn.execute(
+                "SELECT 1 FROM users WHERE verified_wallet = ?", (wallet,)
+            ).fetchone()
+            if used:
+                return False, "wallet_used", None
+            try:
+                cur = conn.execute(
+                    "INSERT INTO payments"
+                    " (telegram_id, purpose, amount_ton, wallet, tx_hash, created_at)"
+                    " VALUES (?, 'verify', ?, ?, ?, ?)",
+                    (telegram_id, self.verification_ton, wallet, tx_hash, now),
+                )
+            except sqlite3.IntegrityError:
+                return False, "tx_used", None
+            return True, "pending", int(cur.lastrowid)
+
+    def submit_level_purchase(
+        self, telegram_id: int, tx_hash: str, now: float | None = None
+    ) -> tuple[bool, str, int | None]:
+        now = time.time() if now is None else now
+        tx_hash = tx_hash.strip()
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if not row["verified_wallet"]:
+                return False, "not_verified", None
+            price = self.price_for_next_level(row["level"])
+            if price is None:
+                return False, "max_level", None
+            try:
+                cur = conn.execute(
+                    "INSERT INTO payments"
+                    " (telegram_id, purpose, amount_ton, wallet, tx_hash, created_at)"
+                    " VALUES (?, 'level', ?, ?, ?, ?)",
+                    (telegram_id, price, row["verified_wallet"], tx_hash, now),
+                )
+            except sqlite3.IntegrityError:
+                return False, "tx_used", None
+            return True, "pending", int(cur.lastrowid)
+
+    def list_pending_payments(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM payments WHERE status = 'pending' ORDER BY id"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def approve_payment(
+        self, payment_id: int, now: float | None = None
+    ) -> tuple[bool, str]:
+        """Apply a payment after an admin checked the TON transaction."""
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            pay = conn.execute(
+                "SELECT * FROM payments WHERE id = ?", (payment_id,)
+            ).fetchone()
+            if pay is None:
+                return False, "no_payment"
+            if pay["status"] != "pending":
+                return False, "already_decided"
+            user = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (pay["telegram_id"],)
+            ).fetchone()
+            if pay["purpose"] == "verify":
+                if user["verified_wallet"]:
+                    return False, "already_verified"
+                used = conn.execute(
+                    "SELECT 1 FROM users WHERE verified_wallet = ? AND telegram_id != ?",
+                    (pay["wallet"], pay["telegram_id"]),
+                ).fetchone()
+                if used:
+                    return False, "wallet_used"
+                conn.execute(
+                    "UPDATE users SET verified_wallet = ?,"
+                    " balance = balance + ? WHERE telegram_id = ?",
+                    (pay["wallet"], self.verification_reward, pay["telegram_id"]),
+                )
+                # Referral bonus: only now, once the friend is verified.
+                if user["referred_by"] and not user["referral_bonus_paid"]:
+                    conn.execute(
+                        "UPDATE users SET wheel_spins = wheel_spins + ?"
+                        " WHERE telegram_id = ?",
+                        (self.referral_wheel_spins, user["referred_by"]),
+                    )
+                    conn.execute(
+                        "UPDATE users SET referral_bonus_paid = 1 WHERE telegram_id = ?",
+                        (pay["telegram_id"],),
+                    )
+            elif pay["purpose"] == "level":
+                if user["level"] >= self.max_level:
+                    return False, "max_level"
+                conn.execute(
+                    "UPDATE users SET level = level + 1 WHERE telegram_id = ?",
+                    (pay["telegram_id"],),
+                )
+            conn.execute(
+                "UPDATE payments SET status = 'approved', decided_at = ? WHERE id = ?",
+                (now, payment_id),
+            )
+            return True, "approved"
+
+    def reject_payment(
+        self, payment_id: int, now: float | None = None
+    ) -> tuple[bool, str]:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE payments SET status = 'rejected', decided_at = ?"
+                " WHERE id = ? AND status = 'pending'",
+                (now, payment_id),
+            )
+            return (cur.rowcount > 0), ("rejected" if cur.rowcount else "not_pending")
+
+    # ---------- withdrawals ----------
+
+    def request_withdrawal(
+        self, telegram_id: int, amount: float, now: float | None = None
+    ) -> tuple[bool, str, int | None, UserState]:
+        now = time.time() if now is None else now
+        self.ensure_user(telegram_id, now=now)
+        result: tuple[bool, str, int | None] | None = None
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if not row["verified_wallet"]:
+                result = (False, "not_verified", None)
+            elif amount < self.min_withdrawal:
+                result = (False, "below_minimum", None)
+            elif amount > row["balance"]:
+                result = (False, "insufficient_balance", None)
+            else:
+                conn.execute(
+                    "UPDATE users SET balance = balance - ? WHERE telegram_id = ?",
+                    (amount, telegram_id),
+                )
+                cur = conn.execute(
+                    "INSERT INTO withdrawals"
+                    " (telegram_id, amount, wallet, created_at) VALUES (?, ?, ?, ?)",
+                    (telegram_id, amount, row["verified_wallet"], now),
+                )
+                result = (True, "pending", int(cur.lastrowid))
+        return result[0], result[1], result[2], self.get_user(telegram_id)
+
+    def list_pending_withdrawals(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM withdrawals WHERE status = 'pending' ORDER BY id"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def decide_withdrawal(
+        self, withdrawal_id: int, approve: bool, now: float | None = None
+    ) -> tuple[bool, str]:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            wd = conn.execute(
+                "SELECT * FROM withdrawals WHERE id = ?", (withdrawal_id,)
+            ).fetchone()
+            if wd is None:
+                return False, "no_withdrawal"
+            if wd["status"] != "pending":
+                return False, "already_decided"
+            if approve:
+                conn.execute(
+                    "UPDATE withdrawals SET status = 'approved', decided_at = ?"
+                    " WHERE id = ?",
+                    (now, withdrawal_id),
+                )
+                return True, "approved"
+            # Rejection refunds the deducted balance.
+            conn.execute(
+                "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
+                (wd["amount"], wd["telegram_id"]),
+            )
+            conn.execute(
+                "UPDATE withdrawals SET status = 'rejected', decided_at = ?"
+                " WHERE id = ?",
+                (now, withdrawal_id),
+            )
+            return True, "rejected"
+
+
+def format_duration(seconds: float) -> str:
+    seconds = int(max(0, seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours} ساعة و{minutes} دقيقة"
+    if minutes:
+        return f"{minutes} دقيقة و{secs} ثانية"
+    return f"{secs} ثانية"
+
+
+def format_amount(amount: float) -> str:
+    if amount == int(amount):
+        return str(int(amount))
+    return f"{amount:g}"

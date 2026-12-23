@@ -1,0 +1,28 @@
+# نشر خادم API على Render (الخطة المجانية للتجربة)
+# تنبيه: قرص Render المجاني غير دائم؛ ملف SQLite (mining.db) قد يُمسح
+# عند إعادة النشر أو إعادة تشغيل الخدمة. للإنتاج استخدم قرصًا دائمًا
+# (خطة مدفوعة) أو قاعدة بيانات خارجية — التفاصيل في README.
+services:
+  - type: web
+    name: nicotine-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      # القيم السرية تُدخل من لوحة Render فقط، لا تُكتب هنا أبدًا
+      - key: BOT_TOKEN
+        sync: false
+      - key: OWNER_TON_WALLET
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: CHANNEL_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://nico-mining.github.io
+      - key: DB_PATH
+        value: mining.db
