@@ -228,6 +228,8 @@
   .wheel{position:absolute;inset:0;border-radius:50%;border:6px solid #d4af37;
     box-shadow:0 0 44px rgba(212,175,55,.7),0 0 26px rgba(245,215,110,.5),inset 0 0 34px rgba(0,0,0,.55);
     transition:transform 4.6s cubic-bezier(.12,.8,.08,1)}
+  .wheel::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;
+    background:repeating-conic-gradient(from 0deg,transparent 0deg 71.3deg,rgba(245,215,110,.95) 71.3deg 72deg)}
   .wheel .seg-label{position:absolute;top:50%;left:50%;font-family:"Orbitron";font-weight:800;font-size:16px;color:#fff8e7;
     text-shadow:0 1px 6px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.6);transform-origin:0 0;white-space:nowrap}
   .wheel-hub{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2;width:64px;height:64px;border-radius:50%;
@@ -925,11 +927,11 @@
 
   /* ---------- lucky wheel ---------- */
   var SEGMENTS = [
-    {prize:5,  weight:35, color:"#4a3808"},
-    {prize:10, weight:30, color:"#8a6d1f"},
+    {prize:5,  weight:20, color:"#4a3808"},
+    {prize:10, weight:20, color:"#8a6d1f"},
     {prize:15, weight:20, color:"#5c4710"},
-    {prize:25, weight:10, color:"#a8842a"},
-    {prize:50, weight:5,  color:"#d4af37"}
+    {prize:25, weight:20, color:"#a8842a"},
+    {prize:50, weight:20,  color:"#d4af37"}
   ];
   (function buildWheel(){
     var wheel = $("wheel"), stops = [], acc = 0, labels = "";
