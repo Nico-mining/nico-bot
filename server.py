@@ -629,12 +629,13 @@ def create_app(
         text: str,
         with_app_button: bool = False,
         with_contact_button: bool = False,
+        app_button_text: str = "⛏️ افتح NICO Mining",
     ):
         payload: dict = {"chat_id": chat_id, "text": text}
         keyboard = []
         if with_app_button:
             keyboard.append([{
-                "text": "⛏️ افتح NICO Mining",
+                "text": app_button_text,
                 "url": app.config["MINI_APP_URL"],
             }])
         if with_contact_button:
@@ -699,18 +700,19 @@ def create_app(
         tier_name, tier_icon = store.tier_for_level(state.level)
         if command == "/start":
             name = str(sender.get("first_name") or "").strip()
-            greeting = f"أهلًا {name} 👋\n\n" if name else "أهلًا فيك 👋\n\n"
+            greeting = f"Welcome {name} 👋\n\n" if name else "Welcome 👋\n\n"
             send_telegram(
                 chat_id,
                 greeting
-                + "⛏️ هاد بوت NICO Mining — عدّن عملة Nicotine كل 24 ساعة.\n"
-                + f"• مكافأة مستواك الحالي ({state.level}): "
+                + "⛏️ This is the NICO Mining bot — mine Nicotine coins every 24 hours.\n"
+                + f"• Your current level ({state.level}) reward: "
                 + f"{format_amount(store.reward_for_level(state.level))} NIC\n"
-                + f"• رصيدك: {format_amount(state.balance)} NIC\n"
-                + f"• الحد الأدنى للسحب: {format_amount(store.min_withdrawal)} NIC "
-                + "للموثّقين فقط، والسحب يفتح 1 يناير.\n\n"
-                + "اضغط الزر تحت لفتح التطبيق وبدء التعدين.",
+                + f"• Your balance: {format_amount(state.balance)} NIC\n"
+                + f"• Minimum withdrawal: {format_amount(store.min_withdrawal)} NIC "
+                + "for verified users only. Withdrawals open on January 1.\n\n"
+                + "Tap the button below to open the app and start mining.",
                 with_app_button=True,
+                app_button_text="⛏️ Open NICO Mining",
             )
         elif command == "/balance":
             send_telegram(
