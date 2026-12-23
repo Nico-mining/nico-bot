@@ -439,6 +439,20 @@ class MiningStore:
             "updated_at": row["updated_at"],
         }
 
+    @staticmethod
+    def _business_auto_reply_key(
+        business_connection_id: str, reply_type: str
+    ) -> str:
+        """مفتاح منفصل لكل نوع رد داخل جدول business_auto_replies.
+
+        يبقى مفتاح الرد الترحيبي كما هو توافقًا مع البيانات الحالية،
+        بينما يحصل رد المشاكل على مفتاحه الخاص حتى لا تحجبه فترة
+        تهدئة الترحيب ولا يحجبها.
+        """
+        if reply_type == "welcome":
+            return business_connection_id
+        return f"{business_connection_id}#{reply_type}"
+
     def claim_business_auto_reply(
         self,
         business_connection_id: str,
@@ -446,17 +460,20 @@ class MiningStore:
         user_id: int | None,
         cooldown_seconds: float = 6 * 3600,
         now: float | None = None,
+        reply_type: str = "welcome",
     ) -> bool:
         """يحجز حق الرد التلقائي مرة واحدة كل فترة تهدئة (افتراضيًا 6 ساعات).
 
-        الحجز ذرّي داخل معاملة الكتابة، فلا يرد طلبان متزامنان مرتين.
+        الحجز ذرّي داخل معاملة الكتابة، فلا يرد طلبان متزامنان مرتين،
+        ولكل نوع رد (ترحيب/مشكلة) تهدئته المستقلة.
         """
         now = time.time() if now is None else now
+        key = self._business_auto_reply_key(business_connection_id, reply_type)
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT last_reply_at FROM business_auto_replies"
                 " WHERE business_connection_id = ? AND chat_id = ?",
-                (business_connection_id, chat_id),
+                (key, chat_id),
             ).fetchone()
             if row is not None and now - row["last_reply_at"] < cooldown_seconds:
                 return False
@@ -467,20 +484,25 @@ class MiningStore:
                 " ON CONFLICT (business_connection_id, chat_id) DO UPDATE SET"
                 " user_id = excluded.user_id,"
                 " last_reply_at = excluded.last_reply_at",
-                (business_connection_id, chat_id, user_id, now),
+                (key, chat_id, user_id, now),
             )
         return True
 
     def release_business_auto_reply(
-        self, business_connection_id: str, chat_id: int, claimed_at: float
+        self,
+        business_connection_id: str,
+        chat_id: int,
+        claimed_at: float,
+        reply_type: str = "welcome",
     ) -> None:
         """يلغي حجز الرد إذا فشل الإرسال فعليًا حتى لا تضيع الفرصة 6 ساعات."""
+        key = self._business_auto_reply_key(business_connection_id, reply_type)
         with self._tx() as conn:
             conn.execute(
                 "UPDATE business_auto_replies SET last_reply_at = 0"
                 " WHERE business_connection_id = ? AND chat_id = ?"
                 " AND last_reply_at = ?",
-                (business_connection_id, chat_id, claimed_at),
+                (key, chat_id, claimed_at),
             )
 
     # ---------- economics ----------

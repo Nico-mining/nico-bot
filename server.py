@@ -52,6 +52,25 @@ DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
 # فترة تهدئة الرد التلقائي على حساب Telegram Business: مرة كل 6 ساعات
 BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS = 6 * 3600
 
+# كلمات تدل على أن رسالة المستخدم بلاغ عن مشكلة، فيأخذ رد المشاكل
+# الخاص بدل الرد الترحيبي (وبتهدئة مستقلة عنه)
+BUSINESS_PROBLEM_KEYWORDS = (
+    "مشكلة",
+    "ما وصل",
+    "خطأ",
+    "سحب",
+    "توثيق",
+    "ما اشتغل",
+    "علّق",
+    "علق",
+    "problem",
+    "issue",
+    "withdraw",
+    "verify",
+    "error",
+    "stuck",
+)
+
 # رسائل خطأ عربية واضحة لكل رمز خطأ من منطق البوت
 ERROR_MESSAGES = {
     "unauthorized": "بيانات تسجيل الدخول من تيليجرام غير صالحة أو منتهية. أعد فتح التطبيق من البوت.",
@@ -678,11 +697,13 @@ def create_app(
         return jsonify(ok=True, code=code)
 
     def handle_business_message(message: dict):
-        """رد ترحيبي تلقائي واحد على رسائل حساب Telegram Business.
+        """رد تلقائي على رسائل حساب Telegram Business.
 
-        لا نرد على رسائل الإدارة نفسها ولا على رسائل أرسلها البوت
-        نيابة عن الحساب (sender_business_bot) حتى لا تحدث حلقة،
-        ولا نكرر الرد لنفس المحادثة قبل مرور 6 ساعات.
+        الرسالة العادية تأخذ الرد الترحيبي، ورسالة المشكلة تأخذ رد
+        المشاكل الخاص حتى لو سبقها الترحيب. لا نرد على رسائل الإدارة
+        نفسها ولا على رسائل أرسلها البوت نيابة عن الحساب
+        (sender_business_bot) حتى لا تحدث حلقة، ولا نكرر أي نوع رد
+        لنفس المحادثة قبل مرور 6 ساعات (لكل نوع تهدئته المستقلة).
         """
         connection_id = str(message.get("business_connection_id") or "").strip()
         sender = message.get("from") or {}
@@ -705,6 +726,15 @@ def create_app(
         ):
             return jsonify(ok=True, code="business_disabled")
 
+        message_text = " ".join(
+            str(message.get(field) or "")
+            for field in ("text", "caption")
+        ).lower()
+        is_problem = any(
+            keyword in message_text for keyword in BUSINESS_PROBLEM_KEYWORDS
+        )
+        reply_type = "problem" if is_problem else "welcome"
+
         now = time.time()
         if not store.claim_business_auto_reply(
             connection_id,
@@ -712,24 +742,40 @@ def create_app(
             user_id,
             cooldown_seconds=BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS,
             now=now,
+            reply_type=reply_type,
         ):
-            return jsonify(ok=True, code="business_cooldown")
+            code = (
+                "business_problem_cooldown"
+                if is_problem
+                else "business_cooldown"
+            )
+            return jsonify(ok=True, code=code)
 
-        channel_url = (
-            os.environ.get("CHANNEL_URL", "").strip() or DEFAULT_CHANNEL_URL
-        )
-        text = (
-            "👋 Welcome to NICO Mining!\n"
-            "Thanks for your message. This is an automatic reply — "
-            "for mining, tasks and rewards, please use our bot:\n"
-            f"{app.config['MINI_APP_URL']}\n"
-            f"Join our channel for updates: {channel_url}\n\n"
-            "👋 أهلاً بك في NICO Mining!\n"
-            "شكراً لرسالتك. هذه رسالة تلقائية — للتعدين والمهام "
-            "والمكافآت استخدم بوتنا:\n"
-            f"{app.config['MINI_APP_URL']}\n"
-            f"وانضم لقناتنا لتصلك آخر الأخبار: {channel_url}"
-        )
+        if is_problem:
+            text = (
+                "🛠️ We received your problem report. "
+                "Please wait while our admin reviews it and gets back "
+                "to you here. Please don't send the same problem again.\n\n"
+                "🛠️ وصلتنا مشكلتك. انتظر حتى تراجعها الإدارة وترد "
+                "عليك هنا، ولا ترسل نفس المشكلة مرة ثانية."
+            )
+        else:
+            channel_url = (
+                os.environ.get("CHANNEL_URL", "").strip()
+                or DEFAULT_CHANNEL_URL
+            )
+            text = (
+                "👋 Welcome to NICO Mining!\n"
+                "Thanks for your message. This is an automatic reply — "
+                "for mining, tasks and rewards, please use our bot:\n"
+                f"{app.config['MINI_APP_URL']}\n"
+                f"Join our channel for updates: {channel_url}\n\n"
+                "👋 أهلاً بك في NICO Mining!\n"
+                "شكراً لرسالتك. هذه رسالة تلقائية — للتعدين والمهام "
+                "والمكافآت استخدم بوتنا:\n"
+                f"{app.config['MINI_APP_URL']}\n"
+                f"وانضم لقناتنا لتصلك آخر الأخبار: {channel_url}"
+            )
         payload = {
             "business_connection_id": connection_id,
             "chat_id": chat_id,
@@ -741,9 +787,12 @@ def create_app(
             logger.warning("business sendMessage failed: %s", exc)
             result = None
         if not (isinstance(result, dict) and result.get("ok")):
-            store.release_business_auto_reply(connection_id, chat_id, now)
+            store.release_business_auto_reply(
+                connection_id, chat_id, now, reply_type=reply_type
+            )
             return jsonify(ok=True, code="business_send_failed")
-        return jsonify(ok=True, code="business_replied")
+        code = "business_problem_replied" if is_problem else "business_replied"
+        return jsonify(ok=True, code=code)
 
     @app.post("/telegram/webhook")
     def telegram_webhook():
