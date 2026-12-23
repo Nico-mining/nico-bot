@@ -389,7 +389,7 @@
 </svg>
 
 <main class="shell">
-  <div class="proto"><span class="dot"></span><span>نموذج تصميم تفاعلي — غير مرتبط ببوت حقيقي، والأرصدة المعروضة تجريبية</span></div>
+  <div class="proto" id="protoBanner"><span class="dot"></span><span>نموذج تصميم تفاعلي — غير مرتبط ببوت حقيقي، والأرصدة المعروضة تجريبية</span></div>
 
   <!-- ================= HOME ================= -->
   <section class="screen active" id="screen-home" aria-label="الرئيسية">
@@ -1307,6 +1307,7 @@
   renderBalance(false);
   renderLevel();
   if(API_BASE){
+    var pb=document.getElementById("protoBanner"); if(pb) pb.style.display="none";
     if(window.Telegram && window.Telegram.WebApp){ window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
     apiFetch("/api/state").then(function(d){ applyServerState(d.state); })
       .catch(function(e){ toast(e.message); });
