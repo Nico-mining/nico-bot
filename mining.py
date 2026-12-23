@@ -193,7 +193,7 @@ class MiningStore:
         wheel_cooldown_hours: float = 24.0,
         wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
-        referral_burst_limit: int = 5,
+        referral_burst_limit: int = 10,
         referral_burst_window_seconds: float = 3600.0,
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
@@ -230,8 +230,8 @@ class MiningStore:
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
         self.wheel_prizes = wheel_prizes
         self.wheel_weights = wheel_weights
-        # كشف الإحالات الوهمية: عدد أصدقاء موثّقين خلال نافذة قصيرة
-        # يثير الاشتباه (تعليم فقط، لا حظر تلقائي).
+        # كشف الإحالات الوهمية: يُسمح بهذا العدد من الأصدقاء الموثّقين
+        # خلال النافذة، وما زاد عليه يثير الاشتباه (تعليم فقط، لا حظر تلقائي).
         self.referral_burst_limit = referral_burst_limit
         self.referral_burst_window_seconds = referral_burst_window_seconds
         self._init_db()
@@ -1075,7 +1075,7 @@ class MiningStore:
                             (user["referred_by"],
                              now - self.referral_burst_window_seconds),
                         ).fetchone()
-                        if int(burst["n"]) >= self.referral_burst_limit:
+                        if int(burst["n"]) > self.referral_burst_limit:
                             hold = True
                             self._flag_user(
                                 conn, user["referred_by"],
