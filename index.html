@@ -110,8 +110,7 @@
   .s1{top:16px;inset-inline-start:38px}.s2{top:52px;inset-inline-end:30px;animation-delay:.7s}
   .s3{bottom:70px;inset-inline-start:22px;animation-delay:1.3s}.s4{bottom:26px;inset-inline-end:52px;animation-delay:1.9s}
   .s5{top:8px;inset-inline-end:110px;animation-delay:2.4s}.s6{bottom:110px;inset-inline-end:14px;animation-delay:.4s}
-
-@keyframes sparkFloat{0%,100%{transform:translateY(0) scale(1);opacity:.75}50%{transform:translateY(-14px) scale(1.45);opacity:1}}
+  @keyframes sparkFloat{0%,100%{transform:translateY(0) scale(1);opacity:.75}50%{transform:translateY(-14px) scale(1.45);opacity:1}}
   .coin-wrap{position:relative;width:min(272px,72vw);aspect-ratio:1}
   .coin-ring{position:absolute;border-radius:50%;pointer-events:none}
   .coin-ring.ring-a{inset:-12px;border:2px dashed rgba(245,215,110,.55);animation:spin 26s linear infinite}
@@ -127,8 +126,7 @@
     border:1px solid var(--line-c);border-radius:12px;padding:7px 11px;box-shadow:0 0 16px rgba(212,175,55,.35);backdrop-filter:blur(4px);line-height:1.45;text-align:center}
   .stage-chip small{display:block;color:var(--mut);font-weight:600;font-size:10.5px}
   .chip-r{top:30px;inset-inline-start:0}
-
-.chip-l{bottom:38px;inset-inline-end:0;color:#fff3d6;border-color:rgba(249,226,156,.6);box-shadow:0 0 16px rgba(212,175,55,.4)}
+  .chip-l{bottom:38px;inset-inline-end:0;color:#fff3d6;border-color:rgba(249,226,156,.6);box-shadow:0 0 16px rgba(212,175,55,.4)}
 
   .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
   .stat{background:linear-gradient(160deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:18px;
@@ -224,8 +222,7 @@
   .btn-act:active{transform:scale(.96)}
 
   .wheel-wrap{display:grid;place-items:center;padding:8px 0 2px}
-
-.wheel-box{position:relative;width:min(258px,70vw);aspect-ratio:1}
+  .wheel-box{position:relative;width:min(258px,70vw);aspect-ratio:1}
   .wheel-pointer{position:absolute;top:-7px;left:50%;transform:translateX(-50%);z-index:3;width:0;height:0;
     border-inline:13px solid transparent;border-top:22px solid #f5d76e;filter:drop-shadow(0 0 8px rgba(212,175,55,.95))}
   .wheel{position:absolute;inset:0;border-radius:50%;border:6px solid #d4af37;
@@ -241,8 +238,7 @@
   .btn-spin{width:100%;border:1px solid rgba(249,226,156,.9);border-radius:16px;padding:14px;color:var(--ink);font-size:18px;font-weight:900;
     background:var(--grad);box-shadow:0 10px 26px rgba(212,175,55,.5)}
   .btn-spin:active{transform:scale(.985)}
-
-.btn-spin:disabled{background:#241b08;color:var(--dim);border-color:var(--line);box-shadow:none}
+  .btn-spin:disabled{background:#241b08;color:var(--dim);border-color:var(--line);box-shadow:none}
 
   /* ---------- wallet / friends ---------- */
   .verify-state{display:flex;align-items:center;gap:13px}
@@ -335,8 +331,7 @@
   .modal p b{color:#fff3d6}
   .modal .price{text-align:center;font-size:30px;font-weight:800;margin:16px 0 4px;color:#f5d76e;text-shadow:0 0 18px rgba(212,175,55,.6)}
   .modal .actions{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:20px}
-
-.btn-ghost{background:rgba(255,243,214,.05);border:1px solid var(--line);color:#eadfc2;font-weight:800;font-size:15px;border-radius:15px;padding:13px}
+  .btn-ghost{background:rgba(255,243,214,.05);border:1px solid var(--line);color:#eadfc2;font-weight:800;font-size:15px;border-radius:15px;padding:13px}
   .btn-main{border:1px solid rgba(249,226,156,.85);color:var(--ink);font-weight:900;font-size:15.5px;border-radius:15px;padding:13px;background:var(--grad);
     box-shadow:0 8px 22px rgba(212,175,55,.5)}
   .toast{position:fixed;top:16px;left:50%;transform:translate(-50%,-90px);z-index:80;width:min(440px,calc(100% - 32px));
@@ -351,8 +346,7 @@
   .spin-badge .num{color:#fff3d6;font-size:17px;text-shadow:0 0 12px rgba(212,175,55,.95)}
   .ads-count{font-size:34px;font-weight:800;color:var(--cream);text-shadow:0 0 20px rgba(212,175,55,.85),0 0 36px rgba(184,134,11,.5)}
   .ads-count small{font-size:16px;color:var(--mut)}
-
-.btn-ad{width:100%;margin-top:14px;border:2px solid rgba(249,226,156,.9);border-radius:16px;padding:15px;color:var(--ink);font-size:18px;font-weight:900;
+  .btn-ad{width:100%;margin-top:14px;border:2px solid rgba(249,226,156,.9);border-radius:16px;padding:15px;color:var(--ink);font-size:18px;font-weight:900;
     background:var(--grad);box-shadow:0 10px 28px rgba(212,175,55,.55),0 0 24px rgba(245,215,110,.4);
     display:flex;align-items:center;justify-content:center;gap:9px}
   .btn-ad svg{width:22px;height:22px}
@@ -433,7 +427,7 @@
       <div class="stat"><svg><use href="#i-users"/></svg><div class="v num" id="statRefs">0</div><div class="k">إحالات موثّقة</div></div>
     </div>
 
-<div class="card">
+    <div class="card">
       <div class="mine-head">
         <h2>جلسة التعدين</h2>
         <span class="mine-status" id="mineStatus">لم تبدأ بعد</span>
@@ -459,8 +453,7 @@
           <div class="t">سرعة التعدين</div>
           <div class="s" id="upCurrentSub">المستوى 1 · كل مستوى إضافي +300 NIC</div>
         </div>
-
-<div class="up-val"><div class="v num ltr" id="upCurrentVal">200 <small>NIC / 24h</small></div><span class="tag cur">مستواك الحالي</span></div>
+        <div class="up-val"><div class="v num ltr" id="upCurrentVal">200 <small>NIC / 24h</small></div><span class="tag cur">مستواك الحالي</span></div>
       </div>
       <div class="up-row" id="upNextRow">
         <div class="up-ico vio"><svg><use href="#i-gem"/></svg></div>
@@ -496,7 +489,7 @@
       <ul class="rules">
         <li><svg><use href="#i-shield"/></svg><span>توثيق المحفظة بـ <b class="num ltr">0.06 TON</b> وبيعطيك مكافأة <b class="num ltr">100 NIC</b>، وكل محفظة ترتبط بحساب واحد فقط.</span></li>
         <li><svg><use href="#i-gift"/></svg><span>مكافأة الإحالة <b>لفتان إضافيتان على عجلة الحظ</b> تُمنحان فقط بعد أن يوثّق صديقك محفظته.</span></li>
-        <li><svg><use href="#i-wallet"/></svg><span>السحب للموثّقين فقط، بحد أدنى <b class="num ltr">7,000 NIC</b> وبمراجعة يدوية من الإدارة.</span></li>
+        <li><svg><use href="#i-wallet"/></svg><span>السحب للموثّقين فقط، بحد أدنى <b class="num ltr">3,000 NIC</b> وبمراجعة يدوية من الإدارة.</span></li>
       </ul>
     </div>
   </section>
@@ -572,21 +565,21 @@
     <div class="card">
       <div class="mine-head">
         <h2>السحب</h2>
-        <span class="mine-status">الحد الأدنى <span class="num ltr">7,000 NIC</span></span>
+        <span class="mine-status">الحد الأدنى <span class="num ltr">3,000 NIC</span></span>
       </div>
-      <div class="progress" role="progressbar" aria-label="التقدّم نحو الحد الأدنى للسحب" aria-valuemin="0" aria-valuemax="7000" aria-valuenow="0" id="withdrawProgressWrap"><i id="withdrawProgress"></i></div>
+      <div class="progress" role="progressbar" aria-label="التقدّم نحو الحد الأدنى للسحب" aria-valuemin="0" aria-valuemax="3000" aria-valuenow="0" id="withdrawProgressWrap"><i id="withdrawProgress"></i></div>
       <div class="mine-meta">
         <span>رصيدك <b class="num ltr" id="withdrawBalance">0 NIC</b></span>
-        <span id="withdrawRemaining">ينقصك <span class="num ltr">7,000 NIC</span></span>
+        <span id="withdrawRemaining">ينقصك <span class="num ltr">3,000 NIC</span></span>
       </div>
       <div class="field">
         <label for="withdrawAmount">مبلغ السحب (NIC)</label>
-        <input id="withdrawAmount" type="number" inputmode="numeric" min="7000" step="1" placeholder="7000">
+        <input id="withdrawAmount" type="number" inputmode="numeric" min="3000" step="1" placeholder="3000">
       </div>
-      <div class="gate-note" id="withdrawGate"><svg><use href="#i-lock"/></svg><span id="withdrawGateText">السحب مقفل: وثّق محفظتك أولاً، واجمع 7,000 NIC على الأقل.</span></div>
+      <div class="gate-note" id="withdrawGate"><svg><use href="#i-lock"/></svg><span id="withdrawGateText">السحب مقفل: وثّق محفظتك أولاً، واجمع 3,000 NIC على الأقل.</span></div>
       <button class="btn-wide" id="btnWithdraw" type="button" disabled><svg><use href="#i-up"/></svg>طلب السحب</button>
       <ul class="rules">
-        <li><svg><use href="#i-check"/></svg><span>السحب <b>للموثّقين فقط</b>، وبحد أدنى <b class="num ltr">7,000 NIC</b>.</span></li>
+        <li><svg><use href="#i-check"/></svg><span>السحب <b>للموثّقين فقط</b>، وبحد أدنى <b class="num ltr">3,000 NIC</b>.</span></li>
         <li><svg><use href="#i-clock"/></svg><span>كل طلب يمرّ <b>بمراجعة يدوية</b> من الإدارة قبل التنفيذ، وإذا رُفض يعود المبلغ إلى رصيدك.</span></li>
       </ul>
     </div>
@@ -602,7 +595,7 @@
     <h2 class="screen-title">الأصدقاء</h2>
     <p class="screen-sub">ادعُ أصدقاءك واربح عن كل صديق يوثّق محفظته.</p>
 
-<div class="card friends-hero">
+    <div class="card friends-hero">
       <div class="gift-orb"><svg><use href="#i-gift"/></svg></div>
       <div class="big">+2 <span class="sym">لفّة عجلة حظ</span></div>
       <p class="hint">عن كل صديق موثّق المحفظة، تُضاف إلى لفّاتك الإضافية وتُستخدم بعد لفّتك اليومية.<br>لا مكافأة عن الإحالات غير الموثّقة، لمنع الإحالات الوهمية.</p>
@@ -623,8 +616,7 @@
       <h2>كيف تعمل الإحالة؟</h2>
       <div class="steps">
         <div class="step"><span class="n">1</span><p>شارك <b>رابط الدعوة</b> الخاص بك مع صديقك.</p></div>
-
-<div class="step"><span class="n">2</span><p>يسجّل صديقك ويوثّق محفظته بـ <b class="num ltr">0.06 TON</b>، وكل محفظة ترتبط بحساب واحد فقط.</p></div>
+        <div class="step"><span class="n">2</span><p>يسجّل صديقك ويوثّق محفظته بـ <b class="num ltr">0.06 TON</b>، وكل محفظة ترتبط بحساب واحد فقط.</p></div>
         <div class="step"><span class="n">3</span><p>تصلك <b>لفتان إضافيتان على عجلة الحظ</b> فور اكتمال توثيقه. الإحالة غير الموثّقة لا تمنح أي مكافأة.</p></div>
       </div>
     </div>
@@ -787,8 +779,7 @@
       html += '<tr' + (lv===state.level ? ' class="cur"' : '') + '><td class="num">' + lv + '</td>' +
               '<td class="num ltr">' + fmt(rewardFor(lv)) + ' NIC</td>' +
               '<td class="num ltr">' + coinPrice + '</td>' +
-
-'<td class="num ltr">' + price + '</td></tr>';
+              '<td class="num ltr">' + price + '</td></tr>';
     }
     $("levelsBody").innerHTML = html;
   }
@@ -821,8 +812,7 @@
       title.textContent = "استلام المكافأة";
       sub.textContent = "+" + fmt(state.sessionReward) + " NIC إلى رصيدك";
       status.textContent = "جاهزة للاستلام"; status.className = "mine-status ready";
-
-$("btnSimulateEnd").hidden = true;
+      $("btnSimulateEnd").hidden = true;
       $("navMine").classList.remove("mining");
     }
   }
@@ -994,8 +984,7 @@ $("btnSimulateEnd").hidden = true;
       if(state.extraSpins > 0){
         btn.disabled = false;
         btn.textContent = "لفّ بلفّة إضافية (" + state.extraSpins + " متبقية)";
-
-$("wheelSub").textContent = "استخدمت لفّتك اليومية · لفّتك اليومية التالية بعد " + fmtTime(state.wheelEnd - Date.now()) +
+        $("wheelSub").textContent = "استخدمت لفّتك اليومية · لفّتك اليومية التالية بعد " + fmtTime(state.wheelEnd - Date.now()) +
           " · ولديك " + state.extraSpins + " لفّة إضافية من الأصدقاء الموثّقين";
       } else {
         btn.disabled = true;
@@ -1024,8 +1013,7 @@ $("wheelSub").textContent = "استخدمت لفّتك اليومية · لفّ�
       btn.disabled = true;
       $("btnWatchAdText").textContent = "أكملت 50 إعلاناً اليوم";
       $("adsStatus").textContent = "اكتمل اليوم";
-
-$("adsStatus").className = "mine-status ready";
+      $("adsStatus").className = "mine-status ready";
     } else if(!state.adsWatching){
       btn.disabled = false;
       $("btnWatchAdText").textContent = "مشاهدة إعلان · +1 NIC";
@@ -1050,21 +1038,21 @@ $("adsStatus").className = "mine-status ready";
 
   /* ---------- wallet ---------- */
   function renderWallet(){
-    var pct = Math.min(100, state.balance / 7000 * 100);
+    var pct = Math.min(100, state.balance / 3000 * 100);
     $("withdrawProgress").style.width = pct + "%";
-    $("withdrawProgressWrap").setAttribute("aria-valuenow", Math.min(7000, state.balance));
+    $("withdrawProgressWrap").setAttribute("aria-valuenow", Math.min(3000, state.balance));
     $("withdrawBalance").textContent = fmt(state.balance) + " NIC";
-    $("withdrawRemaining").innerHTML = state.balance >= 7000
+    $("withdrawRemaining").innerHTML = state.balance >= 3000
       ? "بلغت الحد الأدنى للسحب"
-      : 'ينقصك <span class="num ltr">' + fmt(7000 - state.balance) + ' NIC</span>';
+      : 'ينقصك <span class="num ltr">' + fmt(3000 - state.balance) + ' NIC</span>';
     var gate = $("withdrawGate"), gateText = $("withdrawGateText"), btn = $("btnWithdraw");
     if(!state.verified){
       gate.className = "gate-note";
-      gateText.textContent = "السحب مقفل: وثّق محفظتك أولاً (0.06 TON)، واجمع 7,000 NIC على الأقل.";
+      gateText.textContent = "السحب مقفل: وثّق محفظتك أولاً (0.06 TON)، واجمع 3,000 NIC على الأقل.";
       btn.disabled = true;
-    } else if(state.balance < 7000){
+    } else if(state.balance < 3000){
       gate.className = "gate-note";
-      gateText.textContent = "محفظتك موثّقة، لكن رصيدك أقل من الحد الأدنى للسحب (7,000 NIC).";
+      gateText.textContent = "محفظتك موثّقة، لكن رصيدك أقل من الحد الأدنى للسحب (3,000 NIC).";
       btn.disabled = true;
     } else {
       gate.className = "gate-note ok";
@@ -1089,7 +1077,7 @@ $("adsStatus").className = "mine-status ready";
   });
   $("btnWithdraw").addEventListener("click", function(){
     var amount = parseInt($("withdrawAmount").value, 10);
-    if(isNaN(amount) || amount < 7000){ toast("الحد الأدنى للسحب 7,000 NIC."); return; }
+    if(isNaN(amount) || amount < 3000){ toast("الحد الأدنى للسحب 3,000 NIC."); return; }
     if(amount > state.balance){ toast("المبلغ أكبر من رصيدك الحالي (" + fmt(state.balance) + " NIC)."); return; }
     openModal("تأكيد طلب السحب",
       "سيُخصم المبلغ من رصيدك ويُرسل الطلب إلى <b>مراجعة يدوية</b> من الإدارة. إذا رُفض الطلب يعود المبلغ إلى رصيدك.<br>في هذا النموذج الطلب محاكاة فقط.",
