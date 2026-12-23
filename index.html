@@ -471,7 +471,7 @@
         <div class="up-ico gold"><svg><use href="#i-crown"/></svg></div>
         <div class="up-info">
           <div class="t">💎 المستوى الأقصى 100 · ألماس</div>
-          <div class="s">بـ NIC من <span class="num ltr">1,000</span> حتى <span class="num ltr">10,800</span> (+100 كل ترقية)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">20</span></div>
+          <div class="s">بـ NIC من <span class="num ltr">1,000</span> حتى <span class="num ltr">10,800</span> (+100 كل ترقية)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">99</span> (+1 كل ترقية)</div>
         </div>
         <div class="up-val"><div class="v num ltr">25,500 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
       </div>
@@ -668,7 +668,7 @@
   function rewardFor(level){ return 750 + (level-1)*250; }
   var TIERS=[{name:"برونز",icon:"🥉",color:"#e09a5a"},{name:"فضة",icon:"🥈",color:"#d7dde8"},{name:"ذهب",icon:"🥇",color:"#ffd94d"},{name:"بلاتين",icon:"💠",color:"#7ee8fa"},{name:"ألماس",icon:"💎",color:"#b9f2ff"}];
   function tierFor(level){ return TIERS[Math.min(4, Math.floor((level-1)/20))]; }
-  function priceFor(level){ return 1 + (level-1)*(19/98); } // level 1->2 costs 1 TON, level 99->100 costs 20 TON, evenly spread
+  function priceFor(level){ return level; } // level 1->2 costs 1 TON, +1 TON each upgrade, level 99->100 costs 99 TON
   function coinPriceFor(level){ return 1000 + 100 * (level-1); } // level 1->2 costs 1000 NIC, +100 per upgrade, 99->100 costs 10,800 NIC
   function fmtPrice(p){
     if(Math.abs(p - Math.round(p)) < 0.005) return String(Math.round(p));
