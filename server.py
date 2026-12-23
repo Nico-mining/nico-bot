@@ -39,6 +39,9 @@ from mining import MiningStore
 ERROR_MESSAGES = {
     "unauthorized": "بيانات تسجيل الدخول من تيليجرام غير صالحة أو منتهية. أعد فتح التطبيق من البوت.",
     "forbidden": "هذه الصفحة للإدارة فقط.",
+    "banned": "تم حظر حسابك. إذا كنت تعتقد أن هذا خطأ، تواصل مع الإدارة.",
+    "no_user": "ما لقينا هالمستخدم.",
+    "cannot_ban_admin": "لا يمكن حظر حساب إدارة.",
     "bad_request": "طلب غير صالح، تحقق من البيانات المرسلة.",
     "already_mining": "عندك جلسة تعدين جارية أصلًا.",
     "claim_first": "جلستك انتهت، استلم مكافأتك أولًا ثم ابدأ جلسة جديدة.",
@@ -61,7 +64,7 @@ ERROR_MESSAGES = {
 }
 
 # رموز تُرجع 403 بدل 400
-FORBIDDEN_CODES = {"not_verified", "forbidden"}
+FORBIDDEN_CODES = {"not_verified", "forbidden", "banned"}
 
 
 def env_float(name: str, default: float) -> float:
@@ -204,6 +207,8 @@ def create_app(
         return {
             "telegram_id": s.telegram_id,
             "is_admin": telegram_id in app.config["ADMIN_IDS"],
+            "is_banned": s.is_banned,
+            "is_flagged": s.is_flagged,
             "balance": s.balance,
             "level": s.level,
             "max_level": store.max_level,
@@ -288,9 +293,24 @@ def create_app(
                 referred_by = int(start_param[4:])
             except ValueError:
                 referred_by = None
-        store.ensure_user(user["id"], referred_by=referred_by)
+        state = store.ensure_user(user["id"], referred_by=referred_by)
         g.telegram_user = user
+        g.is_banned = state.is_banned
         return user["id"]
+
+    def auth_or_error(admin: bool = False):
+        """(uid, None) عند النجاح أو (None, رد خطأ).
+
+        المحظور يُرفض من كل النقاط، وغير الإدارة يُرفض من نقاط الإدارة.
+        """
+        uid = authenticate()
+        if uid is None:
+            return None, error("unauthorized", 401)
+        if getattr(g, "is_banned", False):
+            return None, error("banned", 403)
+        if admin and uid not in app.config["ADMIN_IDS"]:
+            return None, error("forbidden", 403)
+        return uid, None
 
     def body() -> dict:
         return request.get_json(silent=True) or {}
@@ -306,52 +326,98 @@ def create_app(
 
     @app.get("/api/state")
     def api_state():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         return ok_response(uid)
 
     @app.get("/api/admin/stats")
     def api_admin_stats():
         """إحصائيات البوت للإدارة فقط (ADMIN_IDS)."""
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
-        if uid not in app.config["ADMIN_IDS"]:
-            return error("forbidden", 403)
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
         return jsonify(ok=True, code="ok", stats=store.admin_stats())
+
+    @app.get("/api/admin/flagged")
+    def api_admin_flagged():
+        """قائمة المشتبهين والمحظورين لمراجعة الإدارة."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        return jsonify(ok=True, code="ok", users=store.list_flagged_users())
+
+    @app.post("/api/admin/ban")
+    def api_admin_ban():
+        """حظر/فك حظر مستخدم: {telegram_id, banned}."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        data = body()
+        target = data.get("telegram_id")
+        banned = data.get("banned")
+        if not isinstance(target, int) or not isinstance(banned, bool):
+            return error("bad_request")
+        if banned and target in app.config["ADMIN_IDS"]:
+            return error("cannot_ban_admin")
+        ok, code = store.set_banned(target, banned)
+        if not ok:
+            return error(code, 404)
+        return jsonify(
+            ok=True, code=code, telegram_id=target, banned=banned,
+            users=store.list_flagged_users(),
+        )
+
+    @app.post("/api/admin/flag")
+    def api_admin_flag():
+        """تعليم/إلغاء اشتباه: {telegram_id, flagged}."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        data = body()
+        target = data.get("telegram_id")
+        flagged = data.get("flagged")
+        if not isinstance(target, int) or not isinstance(flagged, bool):
+            return error("bad_request")
+        ok, code = store.set_flagged(target, flagged)
+        if not ok:
+            return error(code, 404)
+        return jsonify(
+            ok=True, code=code, telegram_id=target, flagged=flagged,
+            users=store.list_flagged_users(),
+        )
 
     @app.post("/api/start-mining")
     def api_start_mining():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         ok, code, _ = store.start_session(uid)
         return result_response(ok, code, uid)
 
     @app.post("/api/claim")
     def api_claim():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         before = store.ensure_user(uid)
         ok, code, _ = store.claim(uid)
         return result_response(ok, code, uid, claimed=before.session_reward if ok else 0)
 
     @app.post("/api/daily")
     def api_daily():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         ok, code, state = store.daily_login(uid)
         reward = store.daily_login_reward * state.daily_streak if ok else 0
         return result_response(ok, code, uid, reward=reward, streak=state.daily_streak)
 
     @app.post("/api/spin")
     def api_spin():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         ok, code, prize, _ = store.spin_wheel(uid)
         return result_response(ok, code, uid, prize=prize)
 
@@ -362,17 +428,17 @@ def create_app(
         ملاحظة: التحقق من جهة الخادم عبر AdsGram Reward URL خطوة لاحقة؛
         هنا نفرض الحد اليومي فقط، كما في منطق البوت الحالي.
         """
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         ok, code, left, _ = store.watch_ad(uid)
         return result_response(ok, code, uid, ads_left=left, reward=store.ad_reward if ok else 0)
 
     @app.post("/api/task/complete")
     def api_task_complete():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         task_id = body().get("task_id")
         if not isinstance(task_id, int):
             return error("bad_request")
@@ -381,9 +447,9 @@ def create_app(
 
     @app.post("/api/upgrade-coins")
     def api_upgrade_coins():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         before = store.ensure_user(uid)
         cost = store.coin_price_for_next_level(before.level)
         ok, code, _ = store.upgrade_with_coins(uid)
@@ -391,9 +457,9 @@ def create_app(
 
     @app.post("/api/withdraw")
     def api_withdraw():
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         try:
             amount = float(body().get("amount"))
         except (TypeError, ValueError):
@@ -406,9 +472,9 @@ def create_app(
     @app.post("/api/verify")
     def api_verify():
         """إرسال محفظة + رقم معاملة التوثيق (0.06 TON) لمراجعة الإدارة."""
-        uid = authenticate()
-        if uid is None:
-            return error("unauthorized", 401)
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
         data = body()
         wallet = str(data.get("wallet", "") or "").strip()
         tx_hash = str(data.get("tx_hash", "") or data.get("txHash", "") or "").strip()

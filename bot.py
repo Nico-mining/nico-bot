@@ -253,6 +253,7 @@ async def verify(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "already_verified": "محفظتك موثّقة أصلًا ✅",
         "wallet_used": "هالمحفظة مربوطة بحساب ثاني، ما فينا نستخدمها مرة ثانية.",
         "tx_used": "رقم المعاملة هاد مستخدم من قبل.",
+        "banned": "تم حظر حسابك.",
     }
     await reply(update, messages.get(code, code))
 
@@ -269,6 +270,7 @@ async def buy_level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "not_verified": "لازم توثّق محفظتك أولًا.",
         "max_level": "وصلت لأعلى مستوى 🏆",
         "tx_used": "رقم المعاملة هاد مستخدم من قبل.",
+        "banned": "تم حظر حسابك.",
     }
     await reply(update, messages.get(code, code))
 
@@ -331,6 +333,7 @@ async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "not_verified": "السحب للموثّقين فقط.",
         "below_minimum": f"الحد الأدنى للسحب {coins(store.min_withdrawal)}.",
         "insufficient_balance": f"رصيدك ما بيكفي. رصيدك: {coins(state.balance)}",
+        "banned": "تم حظر حسابك.",
     }
     await reply(update, messages.get(code, code))
 
@@ -411,6 +414,7 @@ async def done_task(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "already_done": "عملت هالمهمة من قبل.",
         "no_task": "ما لقيت هالمهمة.",
         "no_channel_url": "رابط القناة غير مضبوط حاليًا، حاول بعد قليل.",
+        "banned": "تم حظر حسابك.",
     }
     await reply(update, messages.get(code, code))
 

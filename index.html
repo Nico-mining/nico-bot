@@ -141,6 +141,17 @@
   .stat .k{color:var(--mut);font-size:11.5px;font-weight:700;margin-top:1px;line-height:1.5}
   .admin-stats{grid-template-columns:repeat(2,1fr);margin:12px 0 0}
   .admin-stats .stat:last-child{grid-column:1/-1}
+  .flagged-list{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+  .flagged-item{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:rgba(255,243,214,.04)}
+  .flagged-item .fi-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .flagged-item .fi-id{font-weight:800;color:var(--cream)}
+  .flagged-item .fi-badge{font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 10px;border:1px solid var(--line-c);color:#f9e29c}
+  .flagged-item .fi-badge.banned{color:#ffb3a7;border-color:rgba(255,120,90,.55)}
+  .flagged-item .fi-reason{color:var(--mut);font-size:12.5px;margin-top:5px;line-height:1.6}
+  .flagged-item .fi-actions{display:flex;gap:8px;margin-top:9px}
+  .flagged-item .fi-actions button{flex:1;border-radius:10px;padding:8px 6px;font-weight:800;font-size:13px;cursor:pointer;border:1px solid var(--line-c);background:rgba(255,243,214,.06);color:var(--cream)}
+  .flagged-item .fi-actions button.danger{color:#ffb3a7;border-color:rgba(255,120,90,.55)}
+  .flagged-empty{color:var(--mut);font-size:13px;text-align:center;padding:6px 0 2px}
 
   /* ---------- mining ---------- */
   .mine-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -584,8 +595,10 @@
         <div class="stat"><div class="v num" id="adminVerifiedUsers">—</div><div class="k">المستخدمون الموثّقون</div></div>
         <div class="stat"><div class="v num" id="adminPendingWithdrawals">—</div><div class="k">طلبات سحب معلّقة</div></div>
         <div class="stat"><div class="v num" id="adminPendingVerifications">—</div><div class="k">طلبات توثيق معلّقة</div></div>
+        <div class="stat"><div class="v num ltr" id="adminFlaggedBanned">—</div><div class="k">مشتبهون / محظورون</div></div>
         <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
       </div>
+      <div class="flagged-list" id="flaggedList"></div>
     </div>
 
     <div class="card">
@@ -759,10 +772,68 @@
       $("adminVerifiedUsers").textContent = fmt(st.verified_users || 0);
       $("adminPendingWithdrawals").textContent = fmt(st.pending_withdrawals || 0);
       $("adminPendingVerifications").textContent = fmt(st.pending_verifications || 0);
+      $("adminFlaggedBanned").textContent = fmt(st.flagged_users || 0) + " / " + fmt(st.banned_users || 0);
       $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
       $("adminCard").hidden = false;
+      loadFlaggedUsers();
     }).catch(function(){ $("adminCard").hidden = true; });
   }
+  function escHtml(t){
+    return String(t == null ? "" : t).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function renderFlaggedUsers(users){
+    var box = $("flaggedList");
+    if(!users || !users.length){
+      box.innerHTML = '<p class="flagged-empty">لا يوجد مشتبهون أو محظورون حاليًا</p>';
+      return;
+    }
+    var html = "";
+    for(var i=0;i<users.length;i++){
+      var u = users[i];
+      html += '<div class="flagged-item">'
+        + '<div class="fi-head"><span class="fi-id num ltr">' + escHtml(u.telegram_id) + '</span>'
+        + '<span class="fi-badge' + (u.is_banned ? " banned" : "") + '">' + (u.is_banned ? "محظور" : "مشتبه") + '</span></div>'
+        + '<div class="fi-reason">' + escHtml(u.flag_reason || "بدون سبب مسجل")
+        + ' · إحالات: <span class="num">' + fmt(u.referrals || 0) + '</span>'
+        + ' (موثّقة: <span class="num">' + fmt(u.verified_referrals || 0) + '</span>)'
+        + ' · الرصيد: <span class="num ltr">' + fmt(u.balance || 0) + ' NIC</span></div>'
+        + '<div class="fi-actions">'
+        + (u.is_banned
+            ? '<button type="button" data-admin-action="unban" data-uid="' + escHtml(u.telegram_id) + '">فك الحظر</button>'
+            : '<button type="button" class="danger" data-admin-action="ban" data-uid="' + escHtml(u.telegram_id) + '">حظر</button>'
+              + '<button type="button" data-admin-action="unflag" data-uid="' + escHtml(u.telegram_id) + '">إلغاء الاشتباه</button>')
+        + '</div></div>';
+    }
+    box.innerHTML = html;
+  }
+  function loadFlaggedUsers(){
+    apiFetch("/api/admin/flagged").then(function(d){
+      renderFlaggedUsers(d.users || []);
+    }).catch(function(){});
+  }
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest ? e.target.closest("[data-admin-action]") : null;
+    if(!btn) return;
+    var uid = Number(btn.getAttribute("data-uid"));
+    var action = btn.getAttribute("data-admin-action");
+    if(!uid) return;
+    btn.disabled = true;
+    var path, body, doneMsg;
+    if(action === "ban"){ path = "/api/admin/ban"; body = {telegram_id: uid, banned: true}; doneMsg = "تم حظر المستخدم"; }
+    else if(action === "unban"){ path = "/api/admin/ban"; body = {telegram_id: uid, banned: false}; doneMsg = "تم فك الحظر"; }
+    else { path = "/api/admin/flag"; body = {telegram_id: uid, flagged: false}; doneMsg = "تم إلغاء الاشتباه"; }
+    apiFetch(path, "POST", body).then(function(d){
+      toast(doneMsg);
+      renderFlaggedUsers(d.users || []);
+      state.adminStatsLoaded = false;
+      loadAdminStats();
+    }).catch(function(err){
+      btn.disabled = false;
+      toast(err.message);
+    });
+  });
   function applyServerState(s){
     if(!s) return;
     state.isAdmin = !!s.is_admin;

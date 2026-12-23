@@ -160,6 +160,9 @@ class UserState:
     last_wheel_at: float | None
     wheel_spins: int = 0
     daily_streak: int = 0
+    is_banned: bool = False
+    is_flagged: bool = False
+    flag_reason: str | None = None
 
     @property
     def verified(self) -> bool:
@@ -190,6 +193,8 @@ class MiningStore:
         wheel_cooldown_hours: float = 24.0,
         wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
+        referral_burst_limit: int = 5,
+        referral_burst_window_seconds: float = 3600.0,
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
         # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
@@ -225,6 +230,10 @@ class MiningStore:
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
         self.wheel_prizes = wheel_prizes
         self.wheel_weights = wheel_weights
+        # كشف الإحالات الوهمية: عدد أصدقاء موثّقين خلال نافذة قصيرة
+        # يثير الاشتباه (تعليم فقط، لا حظر تلقائي).
+        self.referral_burst_limit = referral_burst_limit
+        self.referral_burst_window_seconds = referral_burst_window_seconds
         self._init_db()
 
     # ---------- infrastructure ----------
@@ -281,6 +290,12 @@ class MiningStore:
                 last_wheel_at {real},
                 wheel_spins INTEGER NOT NULL DEFAULT 0,
                 daily_streak INTEGER NOT NULL DEFAULT 0,
+                is_banned INTEGER NOT NULL DEFAULT 0,
+                is_flagged INTEGER NOT NULL DEFAULT 0,
+                flag_reason TEXT,
+                banned_at {real},
+                flagged_at {real},
+                verified_at {real},
                 created_at {real} NOT NULL
             )""",
             f"""
@@ -342,11 +357,21 @@ class MiningStore:
                 cols = {r["column_name"] for r in rows}
             else:
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
-            for col in ("wheel_spins", "daily_streak"):
+            real = "DOUBLE PRECISION" if self.is_postgres else "REAL"
+            new_columns = {
+                "wheel_spins": "INTEGER NOT NULL DEFAULT 0",
+                "daily_streak": "INTEGER NOT NULL DEFAULT 0",
+                "is_banned": "INTEGER NOT NULL DEFAULT 0",
+                "is_flagged": "INTEGER NOT NULL DEFAULT 0",
+                "flag_reason": "TEXT",
+                "banned_at": real,
+                "flagged_at": real,
+                "verified_at": real,
+            }
+            for col, definition in new_columns.items():
                 if col not in cols:
                     conn.execute(
-                        f"ALTER TABLE users ADD COLUMN {col}"
-                        " INTEGER NOT NULL DEFAULT 0"
+                        f"ALTER TABLE users ADD COLUMN {col} {definition}"
                     )
 
     # ---------- economics ----------
@@ -387,7 +412,9 @@ class MiningStore:
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
             cost = self.coin_price_for_next_level(row["level"])
-            if not row["verified_wallet"]:
+            if self._row_banned(row):
+                result = (False, "banned")
+            elif not row["verified_wallet"]:
                 result = (False, "not_verified")
             elif cost is None:
                 result = (False, "max_level")
@@ -444,6 +471,22 @@ class MiningStore:
             last_wheel_at=row["last_wheel_at"],
             wheel_spins=row["wheel_spins"] if "wheel_spins" in row.keys() else 0,
             daily_streak=row["daily_streak"] if "daily_streak" in row.keys() else 0,
+            is_banned=bool(row["is_banned"]) if "is_banned" in row.keys() else False,
+            is_flagged=bool(row["is_flagged"]) if "is_flagged" in row.keys() else False,
+            flag_reason=row["flag_reason"] if "flag_reason" in row.keys() else None,
+        )
+
+    @staticmethod
+    def _row_banned(row) -> bool:
+        return bool(row["is_banned"]) if "is_banned" in row.keys() else False
+
+    @staticmethod
+    def _flag_user(conn, telegram_id: int, reason: str, now: float) -> None:
+        """تعليم حساب كمشتبه به لمراجعة الإدارة (لا حظر تلقائي)."""
+        conn.execute(
+            "UPDATE users SET is_flagged = 1, flag_reason = ?, flagged_at = ?"
+            " WHERE telegram_id = ? AND is_flagged = 0",
+            (reason, now, telegram_id),
         )
 
     def get_user(self, telegram_id: int) -> UserState:
@@ -478,7 +521,11 @@ class MiningStore:
                      WHERE status = 'pending') AS pending_withdrawals,
                     (SELECT COUNT(*) FROM payments
                      WHERE status = 'pending' AND purpose = 'verify')
-                        AS pending_verifications
+                        AS pending_verifications,
+                    (SELECT COUNT(*) FROM users
+                     WHERE is_banned = 1) AS banned_users,
+                    (SELECT COUNT(*) FROM users
+                     WHERE is_flagged = 1 AND is_banned = 0) AS flagged_users
                 """
             ).fetchone()
         return {
@@ -487,7 +534,114 @@ class MiningStore:
             "total_balance": float(row["total_balance"]),
             "pending_withdrawals": int(row["pending_withdrawals"]),
             "pending_verifications": int(row["pending_verifications"]),
+            "banned_users": int(row["banned_users"]),
+            "flagged_users": int(row["flagged_users"]),
         }
+
+    # ---------- الحظر والاشتباه (إحالات وهمية) ----------
+
+    def _release_held_referral_bonuses(self, conn, referrer_id: int) -> int:
+        """صرف مكافآت إحالة محجوزة بعد إلغاء الاشتباه/الحظر عن الداعي."""
+        rows = conn.execute(
+            "SELECT telegram_id FROM users WHERE referred_by = ?"
+            " AND verified_wallet IS NOT NULL AND referral_bonus_paid = 0",
+            (referrer_id,),
+        ).fetchall()
+        for r in rows:
+            conn.execute(
+                "UPDATE users SET referral_bonus_paid = 1 WHERE telegram_id = ?",
+                (r["telegram_id"],),
+            )
+        if rows:
+            conn.execute(
+                "UPDATE users SET wheel_spins = wheel_spins + ?"
+                " WHERE telegram_id = ?",
+                (self.referral_wheel_spins * len(rows), referrer_id),
+            )
+        return len(rows)
+
+    def set_banned(
+        self, telegram_id: int, banned: bool, now: float | None = None
+    ) -> tuple[bool, str]:
+        """حظر/فك حظر مستخدم بقرار الإدارة."""
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT telegram_id FROM users WHERE telegram_id = ?",
+                (telegram_id,),
+            ).fetchone()
+            if row is None:
+                return False, "no_user"
+            conn.execute(
+                "UPDATE users SET is_banned = ?, banned_at = ?"
+                " WHERE telegram_id = ?",
+                (1 if banned else 0, now if banned else None, telegram_id),
+            )
+            if not banned:
+                # فك الحظر يلغي الاشتباه أيضًا ويصرف المكافآت المحجوزة
+                conn.execute(
+                    "UPDATE users SET is_flagged = 0, flag_reason = NULL,"
+                    " flagged_at = NULL WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
+                self._release_held_referral_bonuses(conn, telegram_id)
+            return True, "banned" if banned else "unbanned"
+
+    def set_flagged(
+        self, telegram_id: int, flagged: bool, reason: str = "",
+        now: float | None = None,
+    ) -> tuple[bool, str]:
+        """تعليم/إلغاء اشتباه بقرار الإدارة؛ الإلغاء يصرف المحجوز."""
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT telegram_id FROM users WHERE telegram_id = ?",
+                (telegram_id,),
+            ).fetchone()
+            if row is None:
+                return False, "no_user"
+            if flagged:
+                conn.execute(
+                    "UPDATE users SET is_flagged = 1, flag_reason = ?,"
+                    " flagged_at = ? WHERE telegram_id = ?",
+                    (reason or "اشتباه يدوي من الإدارة", now, telegram_id),
+                )
+                return True, "flagged"
+            conn.execute(
+                "UPDATE users SET is_flagged = 0, flag_reason = NULL,"
+                " flagged_at = NULL WHERE telegram_id = ?",
+                (telegram_id,),
+            )
+            self._release_held_referral_bonuses(conn, telegram_id)
+            return True, "unflagged"
+
+    def list_flagged_users(self) -> list[dict]:
+        """المشتبهون والمحظورون لمراجعة الإدارة."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.telegram_id, u.balance, u.level, u.verified_wallet,
+                       u.referred_by, u.is_banned, u.is_flagged,
+                       u.flag_reason, u.created_at,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id) AS referrals,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id
+                          AND r.verified_wallet IS NOT NULL)
+                           AS verified_referrals
+                FROM users u
+                WHERE u.is_flagged = 1 OR u.is_banned = 1
+                ORDER BY u.is_banned DESC, u.flagged_at DESC
+                """
+            ).fetchall()
+        result = []
+        for r in rows:
+            d = dict(r)
+            d["verified"] = bool(d.pop("verified_wallet"))
+            d["is_banned"] = bool(d["is_banned"])
+            d["is_flagged"] = bool(d["is_flagged"])
+            result.append(d)
+        return result
 
     # ---------- mining ----------
 
@@ -501,7 +655,9 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
-            if row["session_ends_at"] is not None:
+            if self._row_banned(row):
+                result = (False, "banned")
+            elif row["session_ends_at"] is not None:
                 result = (False, "already_mining" if now < row["session_ends_at"] else "claim_first")
             else:
                 # Snapshot the reward so a mid-session upgrade cannot
@@ -525,7 +681,9 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
-            if row["session_ends_at"] is None:
+            if self._row_banned(row):
+                result = (False, "banned")
+            elif row["session_ends_at"] is None:
                 result = (False, "no_session")
             elif now < row["session_ends_at"]:
                 result = (False, "not_ready")
@@ -559,7 +717,9 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
-            if row["last_daily_at"] is not None and now - row["last_daily_at"] < 86400:
+            if self._row_banned(row):
+                result = (False, "banned")
+            elif row["last_daily_at"] is not None and now - row["last_daily_at"] < 86400:
                 result = (False, "too_soon")
             else:
                 # Streak: +0.1 coin each consecutive day (day 1 = 0.1, day 2 = 0.2, ...).
@@ -593,7 +753,9 @@ class MiningStore:
                 row["last_wheel_at"] is None
                 or now - row["last_wheel_at"] >= self.wheel_cooldown_seconds
             )
-            if not daily_ready and not row["wheel_spins"]:
+            if self._row_banned(row):
+                result = (False, "banned", 0.0)
+            elif not daily_ready and not row["wheel_spins"]:
                 result = (False, "too_soon", 0.0)
             else:
                 prize = float(rng.choices(self.wheel_prizes, weights=self.wheel_weights)[0])
@@ -642,12 +804,17 @@ class MiningStore:
         self.ensure_user(telegram_id, now=now)
         result: tuple[bool, str, int] | None = None
         with self._tx() as conn:
+            user_row = conn.execute(
+                "SELECT is_banned FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
             row = conn.execute(
                 'SELECT "count" FROM ad_views WHERE telegram_id = ? AND "day" = ?',
                 (telegram_id, self._day_key(now)),
             ).fetchone()
             watched = int(row["count"]) if row else 0
-            if watched >= self.ad_daily_limit:
+            if user_row is not None and self._row_banned(user_row):
+                result = (False, "banned", 0)
+            elif watched >= self.ad_daily_limit:
                 result = (False, "daily_limit", 0)
             else:
                 conn.execute(
@@ -717,10 +884,15 @@ class MiningStore:
         self.ensure_user(telegram_id, now=now)
         result: tuple[bool, str] | None = None
         with self._tx() as conn:
+            user_row = conn.execute(
+                "SELECT is_banned FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
             task = conn.execute(
                 "SELECT * FROM tasks WHERE id = ? AND active = 1", (task_id,)
             ).fetchone()
-            if task is None:
+            if user_row is not None and self._row_banned(user_row):
+                result = (False, "banned")
+            elif task is None:
                 result = (False, "no_task")
             elif task["title"] == "انضم إلى القناة" and not (task["url"] or "").strip():
                 # لا مكافأة لمهمة قناة بلا رابط مضبوط (CHANNEL_URL)
@@ -755,12 +927,24 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
+            if self._row_banned(row):
+                return False, "banned", None
             if row["verified_wallet"]:
                 return False, "already_verified", None
             used = conn.execute(
-                "SELECT 1 FROM users WHERE verified_wallet = ?", (wallet,)
+                "SELECT telegram_id FROM users WHERE verified_wallet = ?", (wallet,)
             ).fetchone()
             if used:
+                # محفظة واحدة لحسابين: إشارة قوية على إحالة وهمية.
+                # نعلّم الحساب الجديد وداعيه كمشتبهين لمراجعة الإدارة،
+                # ولا تُمنح أي مكافأة إحالة (التوثيق مرفوض أصلًا).
+                reason = "حاول توثيق محفظة مربوطة بحساب آخر"
+                self._flag_user(conn, telegram_id, reason, now)
+                if row["referred_by"]:
+                    self._flag_user(
+                        conn, row["referred_by"],
+                        "صديق مدعو حاول توثيق محفظة مربوطة بحساب آخر", now,
+                    )
                 return False, "wallet_used", None
             try:
                 cur = conn.execute(
@@ -770,6 +954,21 @@ class MiningStore:
                     (telegram_id, self.verification_ton, wallet, tx_hash, now),
                 )
             except INTEGRITY_ERRORS:
+                # إعادة استخدام رقم معاملة: إشارة قوية، تعليم فقط.
+                # التعليم بمعاملة منفصلة لأن خطأ القيود يجهض معاملة
+                # PostgreSQL الحالية.
+                referred_by = row["referred_by"]
+                conn.rollback()
+                with self._tx() as flag_conn:
+                    self._flag_user(
+                        flag_conn, telegram_id,
+                        "حاول استخدام رقم معاملة مستخدم من قبل", now,
+                    )
+                    if referred_by:
+                        self._flag_user(
+                            flag_conn, referred_by,
+                            "صديق مدعو حاول استخدام رقم معاملة مكرر", now,
+                        )
                 return False, "tx_used", None
             return True, "pending", int(cur.lastrowid)
 
@@ -783,6 +982,8 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
+            if self._row_banned(row):
+                return False, "banned", None
             if not row["verified_wallet"]:
                 return False, "not_verified", None
             price = self.price_for_next_level(row["level"])
@@ -822,6 +1023,8 @@ class MiningStore:
             user = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (pay["telegram_id"],)
             ).fetchone()
+            if self._row_banned(user):
+                return False, "banned"
             if pay["purpose"] == "verify":
                 if user["verified_wallet"]:
                     return False, "already_verified"
@@ -830,23 +1033,66 @@ class MiningStore:
                     (pay["wallet"], pay["telegram_id"]),
                 ).fetchone()
                 if used:
+                    # محفظة مكررة عند الاعتماد: تعليم الحساب وداعيه،
+                    # ولا توثيق ولا مكافأة إحالة.
+                    self._flag_user(
+                        conn, pay["telegram_id"],
+                        "محفظة التوثيق مربوطة بحساب آخر", now,
+                    )
+                    if user["referred_by"]:
+                        self._flag_user(
+                            conn, user["referred_by"],
+                            "صديق مدعو وثّق بمحفظة مربوطة بحساب آخر", now,
+                        )
                     return False, "wallet_used"
                 conn.execute(
-                    "UPDATE users SET verified_wallet = ?,"
+                    "UPDATE users SET verified_wallet = ?, verified_at = ?,"
                     " balance = balance + ? WHERE telegram_id = ?",
-                    (pay["wallet"], self.verification_reward, pay["telegram_id"]),
+                    (pay["wallet"], now, self.verification_reward,
+                     pay["telegram_id"]),
                 )
                 # Referral bonus: only now, once the friend is verified.
+                # تُحجز المكافأة (لا تُصرف ولا تُلغى) إذا كان الداعي
+                # محظورًا/مشتبهًا أو ظهر نمط توثيقات سريعة متتالية،
+                # حتى تراجع الإدارة؛ إلغاء الاشتباه يصرف المحجوز.
                 if user["referred_by"] and not user["referral_bonus_paid"]:
-                    conn.execute(
-                        "UPDATE users SET wheel_spins = wheel_spins + ?"
-                        " WHERE telegram_id = ?",
-                        (self.referral_wheel_spins, user["referred_by"]),
-                    )
-                    conn.execute(
-                        "UPDATE users SET referral_bonus_paid = 1 WHERE telegram_id = ?",
-                        (pay["telegram_id"],),
-                    )
+                    referrer = conn.execute(
+                        "SELECT * FROM users WHERE telegram_id = ?",
+                        (user["referred_by"],),
+                    ).fetchone()
+                    hold = False
+                    if referrer is not None and (
+                        self._row_banned(referrer)
+                        or ("is_flagged" in referrer.keys() and referrer["is_flagged"])
+                    ):
+                        hold = True
+                    else:
+                        burst = conn.execute(
+                            "SELECT COUNT(*) AS n FROM users"
+                            " WHERE referred_by = ?"
+                            " AND verified_wallet IS NOT NULL"
+                            " AND verified_at IS NOT NULL AND verified_at >= ?",
+                            (user["referred_by"],
+                             now - self.referral_burst_window_seconds),
+                        ).fetchone()
+                        if int(burst["n"]) >= self.referral_burst_limit:
+                            hold = True
+                            self._flag_user(
+                                conn, user["referred_by"],
+                                "عدد كبير من الأصدقاء الموثّقين خلال وقت قصير",
+                                now,
+                            )
+                    if not hold:
+                        conn.execute(
+                            "UPDATE users SET wheel_spins = wheel_spins + ?"
+                            " WHERE telegram_id = ?",
+                            (self.referral_wheel_spins, user["referred_by"]),
+                        )
+                        conn.execute(
+                            "UPDATE users SET referral_bonus_paid = 1"
+                            " WHERE telegram_id = ?",
+                            (pay["telegram_id"],),
+                        )
             elif pay["purpose"] == "level":
                 if user["level"] >= self.max_level:
                     return False, "max_level"
@@ -884,7 +1130,9 @@ class MiningStore:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
-            if not row["verified_wallet"]:
+            if self._row_banned(row):
+                result = (False, "banned", None)
+            elif not row["verified_wallet"]:
                 result = (False, "not_verified", None)
             elif amount < self.min_withdrawal:
                 result = (False, "below_minimum", None)
@@ -923,6 +1171,12 @@ class MiningStore:
             if wd["status"] != "pending":
                 return False, "already_decided"
             if approve:
+                owner = conn.execute(
+                    "SELECT is_banned FROM users WHERE telegram_id = ?",
+                    (wd["telegram_id"],),
+                ).fetchone()
+                if owner is not None and self._row_banned(owner):
+                    return False, "banned"
                 conn.execute(
                     "UPDATE withdrawals SET status = 'approved', decided_at = ?"
                     " WHERE id = ?",
