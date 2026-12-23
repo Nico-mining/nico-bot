@@ -289,6 +289,10 @@
   .gift-orb svg{width:40px;height:40px}
   .friends-hero .big{font-size:30px;font-weight:900;color:var(--cream)}
   .friends-hero .big .sym{background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent;font-size:19px}
+  .referral-limit{text-align:center}
+  .referral-limit .limit-count{font-size:18px;font-weight:900;color:var(--cream)}
+  .referral-limit .limit-count .num{color:#f5d76e;text-shadow:0 0 12px rgba(212,175,55,.65)}
+  .referral-limit .hint{margin-top:6px}
   .ref-link{display:flex;gap:9px;margin-top:15px}
   .ref-link .url{flex:1;min-width:0;direction:ltr;text-align:left;background:rgba(5,4,2,.85);border:1px dashed rgba(245,215,110,.6);
     border-radius:14px;padding:12px 11px;font-size:12px;color:#f9e29c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center}
@@ -664,6 +668,11 @@
       <div class="stat"><svg><use href="#i-wheel"/></svg><div class="v num" id="friendsSpins">0</div><div class="k">لفّات إضافية متبقية</div></div>
     </div>
 
+    <div class="card referral-limit" aria-label="حد الإحالات الموثقة اليومي">
+      <div class="limit-count">إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span> / <span class="num" id="verifiedReferralsDailyLimit">20</span></div>
+      <p class="hint">الحد <b>20 إحالة موثقة باليوم</b> (خلال 24 ساعة). ما زاد عن الحد تُحجز مكافآته حتى مراجعة الإدارة.</p>
+    </div>
+
     <div class="card">
       <h2>كيف تعمل الإحالة؟</h2>
       <div class="steps">
@@ -713,6 +722,7 @@
   var DAY = 24*60*60*1000;
   var state = {
     balance: 0, level: 1, verified: false, referrals: 0,
+    verifiedReferralsToday: 0, verifiedReferralsDailyLimit: 20,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 10,
     dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
@@ -840,6 +850,8 @@
     if(state.isAdmin) loadAdminStats(); else $("adminCard").hidden = true;
     state.balance = s.balance; state.level = s.level; state.verified = s.verified;
     state.referrals = s.referrals; state.extraSpins = s.wheel.extra_spins;
+    state.verifiedReferralsToday = s.verified_referrals_today || 0;
+    state.verifiedReferralsDailyLimit = s.verified_referrals_daily_limit || 20;
     state.adsWatched = s.ads.watched_today; state.apiTasks = s.tasks || [];
     state.mining = s.mining.status;
     state.mineEnd = s.mining.ends_at ? s.mining.ends_at * 1000 : 0;
@@ -849,6 +861,8 @@
     state.wheelEnd = s.wheel.next_at ? s.wheel.next_at * 1000 : 0;
     $("statRefs").textContent = s.referrals;
     $("friendsVerified").textContent = s.referrals;
+    $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
+    $("verifiedReferralsDailyLimit").textContent = state.verifiedReferralsDailyLimit;
     $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
     $("dailyReward").innerHTML = "+" + fmt(s.daily.next_reward) + " <small>NIC</small>";
     var db = $("btnDaily");
@@ -1436,9 +1450,12 @@
   $("btnSimFriend").addEventListener("click", function(){
     if(API_BASE){ toast("شارك رابط دعوتك، وستحصل على لفتين عند توثيق صديقك محفظته."); return; }
     state.referrals += 1;
+    state.verifiedReferralsToday += 1;
     state.extraSpins += 2;
     $("statRefs").textContent = state.referrals;
     $("friendsVerified").textContent = state.referrals;
+    $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
+    $("verifiedReferralsDailyLimit").textContent = state.verifiedReferralsDailyLimit;
     renderExtraSpins();
     tickWheel();
     toast("وثّق صديق جديد محفظته (محاكاة)! ربحت لفتين إضافيتين على عجلة الحظ. المتبقي: " + state.extraSpins);

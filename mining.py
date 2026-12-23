@@ -193,8 +193,8 @@ class MiningStore:
         wheel_cooldown_hours: float = 24.0,
         wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
-        referral_burst_limit: int = 10,
-        referral_burst_window_seconds: float = 3600.0,
+        referral_burst_limit: int = 20,
+        referral_burst_window_seconds: float = 24 * 3600.0,
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
         # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
@@ -503,6 +503,21 @@ class MiningStore:
             row = conn.execute(
                 "SELECT COUNT(*) AS n FROM users WHERE referred_by = ?",
                 (telegram_id,),
+            ).fetchone()
+        return int(row["n"])
+
+    def verified_referrals_today(
+        self, telegram_id: int, now: float | None = None
+    ) -> int:
+        """عدد الأصدقاء الموثّقين خلال آخر 24 ساعة (نافذة متدحرجة)."""
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM users"
+                " WHERE referred_by = ?"
+                " AND verified_wallet IS NOT NULL"
+                " AND verified_at IS NOT NULL AND verified_at > ?",
+                (telegram_id, now - self.referral_burst_window_seconds),
             ).fetchone()
         return int(row["n"])
 
@@ -1071,7 +1086,7 @@ class MiningStore:
                             "SELECT COUNT(*) AS n FROM users"
                             " WHERE referred_by = ?"
                             " AND verified_wallet IS NOT NULL"
-                            " AND verified_at IS NOT NULL AND verified_at >= ?",
+                            " AND verified_at IS NOT NULL AND verified_at > ?",
                             (user["referred_by"],
                              now - self.referral_burst_window_seconds),
                         ).fetchone()
@@ -1079,7 +1094,7 @@ class MiningStore:
                             hold = True
                             self._flag_user(
                                 conn, user["referred_by"],
-                                "عدد كبير من الأصدقاء الموثّقين خلال وقت قصير",
+                                "أكثر من 20 صديقًا موثّقًا خلال 24 ساعة",
                                 now,
                             )
                     if not hold:

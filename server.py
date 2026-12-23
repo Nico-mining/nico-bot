@@ -246,6 +246,10 @@ def create_app(
                 "prizes": list(store.wheel_prizes),
             },
             "referrals": store.referral_count(telegram_id),
+            "verified_referrals_today": store.verified_referrals_today(
+                telegram_id, now=now
+            ),
+            "verified_referrals_daily_limit": store.referral_burst_limit,
             "total_claims": s.total_claims,
             "tasks": store.list_tasks(telegram_id),
             "prices": {
