@@ -1,8 +1,8 @@
 """Core logic for the @samr1bot mining bot (v2).
 
 Rules implemented from the owner's spec:
-- Mining session: 24 hours. Reward by level: level 1 = 7.5 coins,
-  +2.5 coins per extra level (level 2 = 10), up to level 100 (255). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
+- Mining session: 24 hours. Reward by level: level 1 = 10 coins,
+  +2.5 coins per extra level (level 2 = 12.5), up to level 100 (257.5). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
 - Wallet verification costs 0.06 TON and pays a one-time 1-coin bonus.
   Only verified users can withdraw or upgrade their level,
   and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
@@ -172,7 +172,7 @@ class MiningStore:
         db_path: str | Path | None = None,
         database_url: str | None = None,
         session_hours: float = 24.0,
-        base_reward: float = 7.5,
+        base_reward: float = 10.0,
         level_reward_step: float = 2.5,
         max_level: int = 100,
         referral_wheel_spins: int = 2,
