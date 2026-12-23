@@ -150,7 +150,9 @@
   .flagged-item .fi-reason{color:var(--mut);font-size:12.5px;margin-top:5px;line-height:1.6}
   .flagged-item .fi-actions{display:flex;gap:8px;margin-top:9px}
   .flagged-item .fi-actions button{flex:1;border-radius:10px;padding:8px 6px;font-weight:800;font-size:13px;cursor:pointer;border:1px solid var(--line-c);background:rgba(255,243,214,.06);color:var(--cream)}
-  .flagged-item .fi-actions button.danger{color:#ffb3a7;border-color:rgba(255,120,90,.55)}
+  .flagged-item .fi-actions button.danger{background:linear-gradient(180deg,#e53935,#b71c1c);color:#fff;border-color:#ff6659;box-shadow:0 0 14px rgba(229,57,53,.55)}
+  .flagged-item .fi-actions button.safe{background:linear-gradient(180deg,#2e9e5b,#1e7a44);color:#fff;border-color:#4cc47c}
+  .flagged-item .fi-actions button.neutral{background:rgba(180,180,190,.14);color:#cfd2d8;border-color:rgba(180,180,190,.45)}
   .flagged-empty{color:var(--mut);font-size:13px;text-align:center;padding:6px 0 2px}
 
   /* ---------- mining ---------- */
@@ -603,6 +605,9 @@
         <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
       </div>
       <div class="flagged-list" id="flaggedList"></div>
+      <h2 style="margin-top:16px">المستخدمون</h2>
+      <p class="hint">أحدث المستخدمين: الاسم، التوثيق، الإحالات، والحالة. زر الحظر بجانب كل مستخدم.</p>
+      <div class="flagged-list" id="adminUsersList"></div>
     </div>
 
     <div class="card">
@@ -668,9 +673,9 @@
       <div class="stat"><svg><use href="#i-wheel"/></svg><div class="v num" id="friendsSpins">0</div><div class="k">لفّات إضافية متبقية</div></div>
     </div>
 
-    <div class="card referral-limit" aria-label="حد الإحالات الموثقة اليومي">
-      <div class="limit-count">إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span> / <span class="num" id="verifiedReferralsDailyLimit">20</span></div>
-      <p class="hint">الحد <b>20 إحالة موثقة باليوم</b> (خلال 24 ساعة). ما زاد عن الحد تُحجز مكافآته حتى مراجعة الإدارة.</p>
+    <div class="card referral-limit" aria-label="الإحالات الموثقة اليوم">
+      <div class="limit-count">إحالات موثقة اليوم: <span class="num" id="verifiedReferralsToday">0</span></div>
+      <p class="hint"><b>الإحالات مفتوحة بلا حد</b> — ادعُ ما شئت من الأصدقاء، وكل صديق موثّق يمنحك لفتين.</p>
     </div>
 
     <div class="card">
@@ -722,7 +727,7 @@
   var DAY = 24*60*60*1000;
   var state = {
     balance: 0, level: 1, verified: false, referrals: 0,
-    verifiedReferralsToday: 0, verifiedReferralsDailyLimit: 20,
+    verifiedReferralsToday: 0,
     mining: "idle",            // idle | running | ready
     mineEnd: 0, sessionReward: 10,
     dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
@@ -786,6 +791,7 @@
       $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
       $("adminCard").hidden = false;
       loadFlaggedUsers();
+      loadAdminUsers();
     }).catch(function(){ $("adminCard").hidden = true; });
   }
   function escHtml(t){
@@ -803,7 +809,7 @@
     for(var i=0;i<users.length;i++){
       var u = users[i];
       html += '<div class="flagged-item">'
-        + '<div class="fi-head"><span class="fi-id num ltr">' + escHtml(u.telegram_id) + '</span>'
+        + '<div class="fi-head"><span class="fi-id">' + escHtml(userDisplayName(u)) + ' <span class="num ltr">(' + escHtml(u.telegram_id) + ')</span></span>'
         + '<span class="fi-badge' + (u.is_banned ? " banned" : "") + '">' + (u.is_banned ? "محظور" : "مشتبه") + '</span></div>'
         + '<div class="fi-reason">' + escHtml(u.flag_reason || "بدون سبب مسجل")
         + ' · إحالات: <span class="num">' + fmt(u.referrals || 0) + '</span>'
@@ -811,16 +817,57 @@
         + ' · الرصيد: <span class="num ltr">' + fmt(u.balance || 0) + ' NIC</span></div>'
         + '<div class="fi-actions">'
         + (u.is_banned
-            ? '<button type="button" data-admin-action="unban" data-uid="' + escHtml(u.telegram_id) + '">فك الحظر</button>'
+            ? '<button type="button" class="safe" data-admin-action="unban" data-uid="' + escHtml(u.telegram_id) + '">فك الحظر</button>'
             : '<button type="button" class="danger" data-admin-action="ban" data-uid="' + escHtml(u.telegram_id) + '">حظر</button>'
-              + '<button type="button" data-admin-action="unflag" data-uid="' + escHtml(u.telegram_id) + '">إلغاء الاشتباه</button>')
+              + '<button type="button" class="neutral" data-admin-action="unflag" data-uid="' + escHtml(u.telegram_id) + '">إلغاء الاشتباه</button>')
         + '</div></div>';
     }
     box.innerHTML = html;
   }
+  function userDisplayName(u){
+    if(u.username) return "@" + u.username;
+    if(u.first_name) return u.first_name;
+    return String(u.telegram_id);
+  }
+  function renderAdminUsers(users){
+    var box = $("adminUsersList");
+    if(!box) return;
+    if(!users || !users.length){
+      box.innerHTML = '<p class="flagged-empty">لا يوجد مستخدمون بعد</p>';
+      return;
+    }
+    var html = "";
+    for(var i=0;i<users.length;i++){
+      var u = users[i];
+      var status = u.is_banned ? "محظور" : (u.is_flagged ? "مشتبه بإحالات وهمية" : "طبيعي");
+      html += '<div class="flagged-item">'
+        + '<div class="fi-head"><span class="fi-id">' + escHtml(userDisplayName(u))
+        + ' <span class="num ltr">(' + escHtml(u.telegram_id) + ')</span></span>'
+        + '<span class="fi-badge' + (u.is_banned ? " banned" : "") + '">' + status + '</span></div>'
+        + '<div class="fi-reason">' + (u.verified ? "موثّق ✓" : "غير موثّق")
+        + ' · إحالات: <span class="num">' + fmt(u.referrals || 0) + '</span>'
+        + ' (موثّقة: <span class="num">' + fmt(u.verified_referrals || 0) + '</span>)'
+        + ' · الرصيد: <span class="num ltr">' + fmt(u.balance || 0) + ' NIC</span>'
+        + (u.flag_reason ? '<br>' + escHtml(u.flag_reason) : '')
+        + '</div>'
+        + '<div class="fi-actions">'
+        + (u.is_banned
+            ? '<button type="button" class="safe" data-admin-action="unban" data-uid="' + escHtml(u.telegram_id) + '">فك الحظر</button>'
+            : '<button type="button" class="danger" data-admin-action="ban" data-uid="' + escHtml(u.telegram_id) + '">حظر</button>'
+              + (u.is_flagged ? '<button type="button" class="neutral" data-admin-action="unflag" data-uid="' + escHtml(u.telegram_id) + '">إلغاء الاشتباه</button>' : ''))
+        + '</div></div>';
+    }
+    box.innerHTML = html;
+  }
+  function loadAdminUsers(){
+    apiFetch("/api/admin/users").then(function(d){
+      renderAdminUsers(d.users || []);
+    }).catch(function(){});
+  }
   function loadFlaggedUsers(){
     apiFetch("/api/admin/flagged").then(function(d){
       renderFlaggedUsers(d.users || []);
+      if(d.all_users) renderAdminUsers(d.all_users);
     }).catch(function(){});
   }
   document.addEventListener("click", function(e){
@@ -837,6 +884,7 @@
     apiFetch(path, "POST", body).then(function(d){
       toast(doneMsg);
       renderFlaggedUsers(d.users || []);
+      if(d.all_users) renderAdminUsers(d.all_users);
       state.adminStatsLoaded = false;
       loadAdminStats();
     }).catch(function(err){
@@ -851,7 +899,6 @@
     state.balance = s.balance; state.level = s.level; state.verified = s.verified;
     state.referrals = s.referrals; state.extraSpins = s.wheel.extra_spins;
     state.verifiedReferralsToday = s.verified_referrals_today || 0;
-    state.verifiedReferralsDailyLimit = s.verified_referrals_daily_limit || 20;
     state.adsWatched = s.ads.watched_today; state.apiTasks = s.tasks || [];
     state.mining = s.mining.status;
     state.mineEnd = s.mining.ends_at ? s.mining.ends_at * 1000 : 0;
@@ -862,7 +909,6 @@
     $("statRefs").textContent = s.referrals;
     $("friendsVerified").textContent = s.referrals;
     $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
-    $("verifiedReferralsDailyLimit").textContent = state.verifiedReferralsDailyLimit;
     $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
     $("dailyReward").innerHTML = "+" + fmt(s.daily.next_reward) + " <small>NIC</small>";
     var db = $("btnDaily");
@@ -1455,7 +1501,6 @@
     $("statRefs").textContent = state.referrals;
     $("friendsVerified").textContent = state.referrals;
     $("verifiedReferralsToday").textContent = state.verifiedReferralsToday;
-    $("verifiedReferralsDailyLimit").textContent = state.verifiedReferralsDailyLimit;
     renderExtraSpins();
     tickWheel();
     toast("وثّق صديق جديد محفظته (محاكاة)! ربحت لفتين إضافيتين على عجلة الحظ. المتبقي: " + state.extraSpins);

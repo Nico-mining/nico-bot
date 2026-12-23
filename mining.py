@@ -193,8 +193,6 @@ class MiningStore:
         wheel_cooldown_hours: float = 24.0,
         wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
         wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
-        referral_burst_limit: int = 20,
-        referral_burst_window_seconds: float = 24 * 3600.0,
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
         # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
@@ -230,10 +228,8 @@ class MiningStore:
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
         self.wheel_prizes = wheel_prizes
         self.wheel_weights = wheel_weights
-        # كشف الإحالات الوهمية: يُسمح بهذا العدد من الأصدقاء الموثّقين
-        # خلال النافذة، وما زاد عليه يثير الاشتباه (تعليم فقط، لا حظر تلقائي).
-        self.referral_burst_limit = referral_burst_limit
-        self.referral_burst_window_seconds = referral_burst_window_seconds
+        # الإحالات مفتوحة بلا حد عددي؛ كثرة الإحالات وحدها لا تثير
+        # الاشتباه ولا تحجز المكافأة. الاشتباه فقط من محفظة/معاملة مكررة.
         self._init_db()
 
     # ---------- infrastructure ----------
@@ -296,6 +292,8 @@ class MiningStore:
                 banned_at {real},
                 flagged_at {real},
                 verified_at {real},
+                username TEXT,
+                first_name TEXT,
                 created_at {real} NOT NULL
             )""",
             f"""
@@ -367,6 +365,8 @@ class MiningStore:
                 "banned_at": real,
                 "flagged_at": real,
                 "verified_at": real,
+                "username": "TEXT",
+                "first_name": "TEXT",
             }
             for col, definition in new_columns.items():
                 if col not in cols:
@@ -436,6 +436,8 @@ class MiningStore:
         telegram_id: int,
         referred_by: int | None = None,
         now: float | None = None,
+        username: str | None = None,
+        first_name: str | None = None,
     ) -> UserState:
         now = time.time() if now is None else now
         if referred_by == telegram_id:
@@ -448,10 +450,18 @@ class MiningStore:
                 if not exists:
                     referred_by = None
             conn.execute(
-                "INSERT OR IGNORE INTO users (telegram_id, referred_by, created_at)"
-                " VALUES (?, ?, ?)",
-                (telegram_id, referred_by, now),
+                "INSERT OR IGNORE INTO users"
+                " (telegram_id, referred_by, username, first_name, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (telegram_id, referred_by, username, first_name, now),
             )
+            if username is not None or first_name is not None:
+                conn.execute(
+                    "UPDATE users SET username = COALESCE(?, username),"
+                    " first_name = COALESCE(?, first_name)"
+                    " WHERE telegram_id = ?",
+                    (username, first_name, telegram_id),
+                )
         return self.get_user(telegram_id)
 
     @staticmethod
@@ -517,7 +527,7 @@ class MiningStore:
                 " WHERE referred_by = ?"
                 " AND verified_wallet IS NOT NULL"
                 " AND verified_at IS NOT NULL AND verified_at > ?",
-                (telegram_id, now - self.referral_burst_window_seconds),
+                (telegram_id, now - 24 * 3600.0),
             ).fetchone()
         return int(row["n"])
 
@@ -635,7 +645,7 @@ class MiningStore:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT u.telegram_id, u.balance, u.level, u.verified_wallet,
+                SELECT u.telegram_id, u.username, u.first_name, u.balance, u.level, u.verified_wallet,
                        u.referred_by, u.is_banned, u.is_flagged,
                        u.flag_reason, u.created_at,
                        (SELECT COUNT(*) FROM users r
@@ -655,6 +665,40 @@ class MiningStore:
             d["verified"] = bool(d.pop("verified_wallet"))
             d["is_banned"] = bool(d["is_banned"])
             d["is_flagged"] = bool(d["is_flagged"])
+            result.append(d)
+        return result
+
+    def list_users(self, limit: int = 200) -> list[dict]:
+        """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات)."""
+        limit = max(1, min(int(limit), 200))
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.telegram_id, u.username, u.first_name, u.balance,
+                       u.level, u.verified_wallet, u.referred_by,
+                       u.is_banned, u.is_flagged, u.flag_reason, u.created_at,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id) AS referrals,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id
+                          AND r.verified_wallet IS NOT NULL)
+                           AS verified_referrals
+                FROM users u
+                ORDER BY u.created_at DESC, u.telegram_id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        result = []
+        for r in rows:
+            d = dict(r)
+            d["verified"] = bool(d.pop("verified_wallet"))
+            d["is_banned"] = bool(d["is_banned"])
+            d["is_flagged"] = bool(d["is_flagged"])
+            d["status"] = (
+                "banned" if d["is_banned"]
+                else "flagged" if d["is_flagged"] else "normal"
+            )
             result.append(d)
         return result
 
@@ -1068,35 +1112,23 @@ class MiningStore:
                 )
                 # Referral bonus: only now, once the friend is verified.
                 # تُحجز المكافأة (لا تُصرف ولا تُلغى) إذا كان الداعي
-                # محظورًا/مشتبهًا أو ظهر نمط توثيقات سريعة متتالية،
-                # حتى تراجع الإدارة؛ إلغاء الاشتباه يصرف المحجوز.
+                # محظورًا/مشتبهًا أصلًا، حتى تراجع الإدارة؛
+                # إلغاء الاشتباه يصرف المحجوز. لا حد عددي للإحالات.
                 if user["referred_by"] and not user["referral_bonus_paid"]:
                     referrer = conn.execute(
                         "SELECT * FROM users WHERE telegram_id = ?",
                         (user["referred_by"],),
                     ).fetchone()
-                    hold = False
-                    if referrer is not None and (
-                        self._row_banned(referrer)
-                        or ("is_flagged" in referrer.keys() and referrer["is_flagged"])
-                    ):
-                        hold = True
-                    else:
-                        burst = conn.execute(
-                            "SELECT COUNT(*) AS n FROM users"
-                            " WHERE referred_by = ?"
-                            " AND verified_wallet IS NOT NULL"
-                            " AND verified_at IS NOT NULL AND verified_at > ?",
-                            (user["referred_by"],
-                             now - self.referral_burst_window_seconds),
-                        ).fetchone()
-                        if int(burst["n"]) > self.referral_burst_limit:
-                            hold = True
-                            self._flag_user(
-                                conn, user["referred_by"],
-                                "أكثر من 20 صديقًا موثّقًا خلال 24 ساعة",
-                                now,
-                            )
+                    # الإحالات مفتوحة بلا حد: لا حجز بسبب كثرة الإحالات.
+                    # تُحجز فقط إذا كان الداعي محظورًا/مشتبهًا أصلًا
+                    # (محفظة أو رقم معاملة مكرر).
+                    hold = bool(
+                        referrer is not None and (
+                            self._row_banned(referrer)
+                            or ("is_flagged" in referrer.keys()
+                                and referrer["is_flagged"])
+                        )
+                    )
                     if not hold:
                         conn.execute(
                             "UPDATE users SET wheel_spins = wheel_spins + ?"

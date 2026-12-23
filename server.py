@@ -249,7 +249,6 @@ def create_app(
             "verified_referrals_today": store.verified_referrals_today(
                 telegram_id, now=now
             ),
-            "verified_referrals_daily_limit": store.referral_burst_limit,
             "total_claims": s.total_claims,
             "tasks": store.list_tasks(telegram_id),
             "prices": {
@@ -297,7 +296,11 @@ def create_app(
                 referred_by = int(start_param[4:])
             except ValueError:
                 referred_by = None
-        state = store.ensure_user(user["id"], referred_by=referred_by)
+        state = store.ensure_user(
+            user["id"], referred_by=referred_by,
+            username=(str(user["username"]) if user.get("username") else None),
+            first_name=(str(user["first_name"]) if user.get("first_name") else None),
+        )
         g.telegram_user = user
         g.is_banned = state.is_banned
         return user["id"]
@@ -351,6 +354,18 @@ def create_app(
             return err
         return jsonify(ok=True, code="ok", users=store.list_flagged_users())
 
+    @app.get("/api/admin/users")
+    def api_admin_users():
+        """قائمة أحدث المستخدمين للإدارة فقط (حتى 200)."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        try:
+            limit = int(request.args.get("limit", 200))
+        except ValueError:
+            limit = 200
+        return jsonify(ok=True, code="ok", users=store.list_users(limit))
+
     @app.post("/api/admin/ban")
     def api_admin_ban():
         """حظر/فك حظر مستخدم: {telegram_id, banned}."""
@@ -370,6 +385,7 @@ def create_app(
         return jsonify(
             ok=True, code=code, telegram_id=target, banned=banned,
             users=store.list_flagged_users(),
+            all_users=store.list_users(),
         )
 
     @app.post("/api/admin/flag")
@@ -389,6 +405,7 @@ def create_app(
         return jsonify(
             ok=True, code=code, telegram_id=target, flagged=flagged,
             users=store.list_flagged_users(),
+            all_users=store.list_users(),
         )
 
     @app.post("/api/start-mining")
