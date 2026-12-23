@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <title>Nicotine — نموذج التصميم</title>
+<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
@@ -563,7 +564,7 @@
         <span id="adsRemaining">المتبقي: <span class="num">100</span> إعلاناً</span>
       </div>
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +1 NIC</span></button>
-      <p class="no-tap">في هذا النموذج مشاهدة الإعلان محاكاة قصيرة، ويُضاف 1 NIC فور انتهائها. يتجدد العدّاد كل يوم.</p>
+      <p class="no-tap">شاهد الإعلان حتى النهاية لتحصل على 1 NIC. يتجدد العدّاد كل يوم.</p>
     </div>
   </section>
 
@@ -1070,19 +1071,25 @@
       $("adsStatus").className = "mine-status on";
     }
   }
+  var AdController = window.Adsgram ? window.Adsgram.init({ blockId: "67453" }) : null;
   $("btnWatchAd").addEventListener("click", function(){
     if(state.adsWatching || state.adsWatched >= 100) return;
+    if(!AdController){ toast("الإعلانات تعمل داخل تيليجرام فقط"); return; }
     state.adsWatching = true;
     this.disabled = true;
     $("btnWatchAdText").textContent = "جارٍ عرض الإعلان…";
-    setTimeout(function(){
+    AdController.show().then(function(){
       state.adsWatching = false;
       state.adsWatched = Math.min(100, state.adsWatched + 1);
       renderAds();
       addBalance(1, state.adsWatched >= 100
         ? "أكملت 100 إعلان اليوم وربحت 100 NIC من الإعلانات!"
         : "انتهى الإعلان: +1 NIC · شاهدت " + state.adsWatched + " من 100 اليوم.");
-    }, 900);
+    }).catch(function(){
+      state.adsWatching = false;
+      renderAds();
+      toast("لا يوجد إعلان متاح الآن، حاول بعد قليل");
+    });
   });
 
   /* ---------- wallet ---------- */
