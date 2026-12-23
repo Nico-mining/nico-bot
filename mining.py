@@ -6,7 +6,7 @@ Rules implemented from the owner's spec:
 - Wallet verification costs 0.06 TON and pays a one-time 1-coin bonus.
   Only verified users can withdraw or upgrade their level,
   and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
-- Ads: up to 100 ads per day, 0.01 coin per ad.
+- Ads: up to 150 ads per day, 0.05 coin per ad.
 - Minimum withdrawal: 30 coins, verified users only.
 - Daily login reward, lucky wheel, and ad tasks.
 - Level upgrades have two paths: pay with earned coins (10 coins for
@@ -186,8 +186,8 @@ class MiningStore:
         level_price_max_ton: float = 99.0,
         level_upgrade_coin_base: float = 10.0,
         level_upgrade_coin_step: float = 1.0,
-        ad_daily_limit: int = 100,
-        ad_reward: float = 0.01,
+        ad_daily_limit: int = 150,
+        ad_reward: float = 0.05,
         daily_login_reward: float = 0.1,
         channel_task_reward: float = 0.3,
         wheel_cooldown_hours: float = 24.0,
@@ -876,7 +876,7 @@ class MiningStore:
     def watch_ad(
         self, telegram_id: int, now: float | None = None
     ) -> tuple[bool, str, int, UserState]:
-        """Credit 0.01 coin for an ad view, up to the daily limit.
+        """Credit 0.05 coin for an ad view, up to the daily limit.
 
         Returns (ok, code, ads_left_today, state). Verifying that the ad
         was really watched needs an ad network (e.g. Adsgram) callback;

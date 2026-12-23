@@ -100,8 +100,8 @@ def build_store() -> MiningStore:
         level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
         level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 10),
         level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 1),
-        ad_daily_limit=int(env_float("AD_DAILY_LIMIT", 100)),
-        ad_reward=env_float("AD_REWARD", 0.01),
+        ad_daily_limit=int(env_float("AD_DAILY_LIMIT", 150)),
+        ad_reward=env_float("AD_REWARD", 0.05),
         daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
         channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
     )
