@@ -499,7 +499,7 @@
   <!-- ================= TASKS ================= -->
   <section class="screen" id="screen-tasks" aria-label="المهام">
     <h2 class="screen-title">المهام والمكافآت</h2>
-    <p class="screen-sub">مكافآت إضافية بجانب جلسة التعدين: دخول يومي، عجلة حظ، و50 إعلاناً يومياً كل إعلان بـ 1 NIC.</p>
+    <p class="screen-sub">مكافآت إضافية بجانب جلسة التعدين: دخول يومي، عجلة حظ، و100 إعلان يومياً كل إعلان بـ 1 NIC.</p>
 
     <div class="card task">
       <div class="up-ico"><svg><use href="#i-cal"/></svg></div>
@@ -527,20 +527,20 @@
       <p class="no-tap" id="wheelSub">لفّتك اليومية متاحة الآن · ولفّاتك الإضافية المتبقية 0</p>
     </div>
 
-    <div class="sec-head"><h2>الإعلانات اليومية</h2><span>50 إعلاناً · كل إعلان 1 NIC</span></div>
+    <div class="sec-head"><h2>الإعلانات اليومية</h2><span>100 إعلان · كل إعلان 1 NIC</span></div>
     <div class="card">
       <div class="mine-head">
         <h2>شاهد واربح</h2>
         <span class="mine-status on" id="adsStatus">متاح اليوم</span>
       </div>
       <div style="text-align:center;margin-top:10px">
-        <div class="ads-count num ltr"><span id="adsWatched">0</span> <small>/ 50</small></div>
-        <p class="hint">إعلاناً شاهدته اليوم · كل إعلان يمنحك <b class="num ltr">+1 NIC</b>، حتى 50 إعلاناً في اليوم</p>
+        <div class="ads-count num ltr"><span id="adsWatched">0</span> <small>/ 100</small></div>
+        <p class="hint">إعلاناً شاهدته اليوم · كل إعلان يمنحك <b class="num ltr">+1 NIC</b>، حتى 100 إعلان في اليوم</p>
       </div>
-      <div class="progress" role="progressbar" aria-label="تقدّم الإعلانات اليومية" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0" id="adsProgressWrap"><i id="adsProgress"></i></div>
+      <div class="progress" role="progressbar" aria-label="تقدّم الإعلانات اليومية" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="adsProgressWrap"><i id="adsProgress"></i></div>
       <div class="mine-meta">
         <span id="adsEarned">ربحت من الإعلانات اليوم: <b class="num ltr">0 NIC</b></span>
-        <span id="adsRemaining">المتبقي: <span class="num">50</span> إعلاناً</span>
+        <span id="adsRemaining">المتبقي: <span class="num">100</span> إعلاناً</span>
       </div>
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +1 NIC</span></button>
       <p class="no-tap">في هذا النموذج مشاهدة الإعلان محاكاة قصيرة، ويُضاف 1 NIC فور انتهائها. يتجدد العدّاد كل يوم.</p>
@@ -1008,18 +1008,18 @@
     }
   }
 
-  /* ---------- daily ads: 50 per day, 1 NIC each ---------- */
+  /* ---------- daily ads: 100 per day, 1 NIC each ---------- */
   function renderAds(){
     $("adsWatched").textContent = state.adsWatched;
-    $("adsProgress").style.width = (state.adsWatched / 50 * 100) + "%";
+    $("adsProgress").style.width = (state.adsWatched / 100 * 100) + "%";
     $("adsProgressWrap").setAttribute("aria-valuenow", state.adsWatched);
     $("adsEarned").innerHTML = 'ربحت من الإعلانات اليوم: <b class="num ltr">' + state.adsWatched + ' NIC</b>';
-    var left = 50 - state.adsWatched;
+    var left = 100 - state.adsWatched;
     $("adsRemaining").innerHTML = left > 0 ? 'المتبقي: <span class="num">' + left + '</span> إعلاناً' : "اكتملت إعلانات اليوم";
     var btn = $("btnWatchAd");
     if(left <= 0){
       btn.disabled = true;
-      $("btnWatchAdText").textContent = "أكملت 50 إعلاناً اليوم";
+      $("btnWatchAdText").textContent = "أكملت 100 إعلان اليوم";
       $("adsStatus").textContent = "اكتمل اليوم";
       $("adsStatus").className = "mine-status ready";
     } else if(!state.adsWatching){
@@ -1030,17 +1030,17 @@
     }
   }
   $("btnWatchAd").addEventListener("click", function(){
-    if(state.adsWatching || state.adsWatched >= 50) return;
+    if(state.adsWatching || state.adsWatched >= 100) return;
     state.adsWatching = true;
     this.disabled = true;
     $("btnWatchAdText").textContent = "جارٍ عرض الإعلان…";
     setTimeout(function(){
       state.adsWatching = false;
-      state.adsWatched = Math.min(50, state.adsWatched + 1);
+      state.adsWatched = Math.min(100, state.adsWatched + 1);
       renderAds();
-      addBalance(1, state.adsWatched >= 50
-        ? "أكملت 50 إعلاناً اليوم وربحت 50 NIC من الإعلانات!"
-        : "انتهى الإعلان: +1 NIC · شاهدت " + state.adsWatched + " من 50 اليوم.");
+      addBalance(1, state.adsWatched >= 100
+        ? "أكملت 100 إعلان اليوم وربحت 100 NIC من الإعلانات!"
+        : "انتهى الإعلان: +1 NIC · شاهدت " + state.adsWatched + " من 100 اليوم.");
     }, 900);
   });
 
