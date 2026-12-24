@@ -57,6 +57,7 @@ store = MiningStore(
     ad_reward=env_float("AD_REWARD", 0.05),
     daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
     channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
+    protected_ids=ADMIN_IDS,
 )
 store.ensure_default_tasks(os.environ.get("CHANNEL_URL", ""))
 
@@ -358,6 +359,7 @@ async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "below_minimum": f"الحد الأدنى للسحب {coins(store.min_withdrawal)}.",
         "insufficient_balance": f"رصيدك ما بيكفي. رصيدك: {coins(state.balance)}",
         "banned": "تم حظر حسابك.",
+        "withdrawal_frozen": "سحبك مجمّد مؤقتًا لمراجعة الإدارة بسبب اشتباه بإحالات وهمية. تواصل مع الإدارة.",
     }
     await reply(update, messages.get(code, code))
 
@@ -453,7 +455,8 @@ async def invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "👥 رابط دعوتك:\n"
         f"{link}\n\n"
         f"بتحصل على {store.referral_wheel_spins} دورة عجلة حظ إضافية "
-        "عن كل صديق بيوثّق محفظته. التسجيل لحاله بدون توثيق ما بيعطي مكافأة.",
+        "عن كل صديق بيوثّق محفظته. التسجيل لحاله بدون توثيق ما بيعطي مكافأة.\n"
+        "🛡️ الحماية: رشق الإحالات غير الموثقة أو محفظة مكررة بيعلّم الحساب مشتبهًا وبيجمّد مكافآت الإحالة والسحب حتى مراجعة الإدارة، بدون حظر تلقائي.",
     )
 
 
@@ -527,6 +530,45 @@ async def admin_decide_withdrawal(update: Update, context: ContextTypes.DEFAULT_
     await reply(update, "تم ✅" if ok else f"ما تم: {code}")
 
 
+async def admin_scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """فحص الحسابات الوهمية ورشق الإحالات: تعليم مشتبه فقط، لا حظر."""
+    if not is_admin(update):
+        return
+    scan = store.scan_fake_referrals()
+    lines = [
+        "🛡️ فحص الحماية خلص (تعليم مشتبه فقط، ما في حظر تلقائي).",
+        f"مشتبهون جدد: {scan['newly_flagged_count']}",
+        f"مجموع المشتبهين: {scan['flagged_users']} · المحظورون: {scan['banned_users']}",
+        f"مكافآت إحالة مجمّدة: {scan['held_referral_bonuses']} "
+        f"({scan['frozen_spins']} لفّة عجلة)",
+    ]
+    for item in scan["newly_flagged"][:20]:
+        lines.append(f"• ID: {item['telegram_id']} — {item['reason']}")
+    lines.append("للقائمة الكاملة: /flagged")
+    await reply(update, "\n".join(lines))
+
+
+async def admin_flagged(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """قائمة المشتبهين مع ID والخطورة والمجمّد."""
+    if not is_admin(update):
+        return
+    users = store.list_flagged_users()
+    if not users:
+        await reply(update, "ما في مشتبهين حاليًا ✅")
+        return
+    lines = ["🛡️ المشتبهون (السحب ومكافآت الإحالة مجمّدة حتى المراجعة):"]
+    for u in users[:30]:
+        name = u.get("first_name") or (("@" + u["username"]) if u.get("username") else "بدون اسم")
+        lines.append(
+            f"• {name} — ID: {u['telegram_id']} — خطورة {u['risk_score']}%\n"
+            f"  إحالات: {u['referrals']} (موثّقة {u['verified_referrals']}، "
+            f"غير موثّقة {u['unverified_referrals']}) · "
+            f"مجمّد: {u['frozen_spins']} لفّة\n"
+            f"  السبب: {u.get('flag_reason') or 'بدون سبب مسجل'}"
+        )
+    await reply(update, "\n".join(lines))
+
+
 async def admin_add_task(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Usage: /add_task <reward> | <title> | <url>"""
     if not is_admin(update):
@@ -559,7 +601,7 @@ def main() -> None:
         "approve_payment": admin_approve_payment,
         "reject_payment": admin_reject_payment,
         "withdrawals": admin_withdrawals,
-        "add_task": admin_add_task,
+        "add_task": admin_add_task, "scan_fake": admin_scan, "flagged": admin_flagged,
     }
     for name, handler in commands.items():
         app.add_handler(CommandHandler(name, handler))

@@ -251,6 +251,11 @@ class MiningStore:
         wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5, 50.0),
         # الجوائز العادية متساوية تقريبًا؛ 50 NIC نادرة جدًا: 5/10000 = 0.05% (1 من 2000).
         wheel_weights: tuple[float, ...] = (1999, 1999, 1999, 1999, 1999, 5),
+        # درع الحماية من رشق الإحالات: تعليم مشتبه فقط (لا حظر تلقائي)
+        # عند إحالات غير موثقة كثيرة وسريعة. الإحالات العادية مفتوحة.
+        referral_burst_hour_limit: int = 10,
+        referral_burst_day_limit: int = 25,
+        protected_ids=(),
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
         # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
@@ -286,8 +291,10 @@ class MiningStore:
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
         self.wheel_prizes = wheel_prizes
         self.wheel_weights = wheel_weights
-        # الإحالات مفتوحة بلا حد عددي؛ كثرة الإحالات وحدها لا تثير
-        # الاشتباه ولا تحجز المكافأة. الاشتباه فقط من محفظة/معاملة مكررة.
+        self.referral_burst_hour_limit = max(2, int(referral_burst_hour_limit))
+        self.referral_burst_day_limit = max(2, int(referral_burst_day_limit))
+        # حسابات الإدارة لا يعلّمها كشف الرشق التلقائي كمشتبهة.
+        self.protected_ids = {int(x) for x in (protected_ids or ())}
         self._init_db()
 
     # ---------- infrastructure ----------
@@ -651,6 +658,54 @@ class MiningStore:
 
     # ---------- users ----------
 
+    def _burst_reason(self, referral_rows) -> str | None:
+        """سبب اشتباه رشق من صفوف إحالات (created_at, verified_wallet).
+
+        النمط: إحالات غير موثقة كثيرة خلال نافذة قصيرة (ساعة/يوم)،
+        بأي وقت تاريخي (نافذة منزلقة). الإحالات الموثقة لا تُحسب،
+        فالنمو الحقيقي السريع لا يُعاقَب. تعليم فقط، لا حظر تلقائي.
+        """
+        times = sorted(
+            float(r["created_at"]) for r in referral_rows
+            if not r["verified_wallet"] and r["created_at"] is not None
+        )
+        for window, limit, label in (
+            (3600.0, self.referral_burst_hour_limit, "ساعة واحدة"),
+            (24 * 3600.0, self.referral_burst_day_limit, "24 ساعة"),
+        ):
+            j = 0
+            for i, t in enumerate(times):
+                while times[j] <= t - window:
+                    j += 1
+                count = i - j + 1
+                if count >= limit:
+                    return (
+                        f"رشق إحالات محتمل: {count} إحالة غير موثقة"
+                        f" خلال {label}"
+                    )
+        return None
+
+    def _detect_referral_burst(self, conn, referrer_id: int, now: float) -> bool:
+        """يفحص داعيًا واحدًا ويعلّمه مشتبهًا عند نمط رشق. True إن عُلّم الآن."""
+        if referrer_id in self.protected_ids:
+            return False
+        row = conn.execute(
+            "SELECT is_banned, is_flagged FROM users WHERE telegram_id = ?",
+            (referrer_id,),
+        ).fetchone()
+        if row is None or row["is_banned"] or row["is_flagged"]:
+            return False
+        rows = conn.execute(
+            "SELECT created_at, verified_wallet FROM users"
+            " WHERE referred_by = ?",
+            (referrer_id,),
+        ).fetchall()
+        reason = self._burst_reason(rows)
+        if not reason:
+            return False
+        self._flag_user(conn, referrer_id, reason, now)
+        return True
+
     def ensure_user(
         self,
         telegram_id: int,
@@ -669,12 +724,19 @@ class MiningStore:
                 ).fetchone()
                 if not exists:
                     referred_by = None
+            already = conn.execute(
+                "SELECT 1 FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
             conn.execute(
                 "INSERT OR IGNORE INTO users"
                 " (telegram_id, referred_by, username, first_name, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
                 (telegram_id, referred_by, username, first_name, now),
             )
+            if already is None and referred_by is not None:
+                # حساب جديد عبر إحالة: افحص نمط رشق عند الداعي فورًا
+                # (تعليم مشتبه وتجميد مكافآت، دون حظر تلقائي).
+                self._detect_referral_burst(conn, referred_by, now)
             if username is not None or first_name is not None:
                 conn.execute(
                     "UPDATE users SET username = COALESCE(?, username),"
@@ -813,7 +875,18 @@ class MiningStore:
                     (SELECT COALESCE(SUM("count"), 0) FROM ad_views
                      WHERE "day" = ?) AS ads_today,
                     (SELECT COALESCE(SUM("count"), 0) FROM ad_views)
-                        AS ads_total
+                        AS ads_total,
+                    (SELECT COUNT(*) FROM users f
+                     JOIN users r ON r.telegram_id = f.referred_by
+                     WHERE f.verified_wallet IS NOT NULL
+                       AND f.referral_bonus_paid = 0
+                       AND (r.is_flagged = 1 OR r.is_banned = 1
+                            OR f.is_flagged = 1 OR f.is_banned = 1))
+                        AS held_referral_bonuses,
+                    (SELECT COUNT(*) FROM users
+                     WHERE referred_by IS NOT NULL
+                       AND verified_wallet IS NULL)
+                        AS unverified_referrals
                 """,
                 (self._day_key(now),),
             ).fetchone()
@@ -827,6 +900,21 @@ class MiningStore:
             "flagged_users": int(row["flagged_users"]),
             "ads_today": int(row["ads_today"] or 0),
             "ads_total": int(row["ads_total"] or 0),
+            "held_referral_bonuses": int(row["held_referral_bonuses"] or 0),
+            "frozen_spins": int(row["held_referral_bonuses"] or 0)
+            * self.referral_wheel_spins,
+            "unverified_referrals": int(row["unverified_referrals"] or 0),
+            # درع الحماية: ملخص واحد تعرضه الإدارة
+            "shield": {
+                "flagged_users": int(row["flagged_users"]),
+                "banned_users": int(row["banned_users"]),
+                "held_referral_bonuses": int(row["held_referral_bonuses"] or 0),
+                "frozen_spins": int(row["held_referral_bonuses"] or 0)
+                * self.referral_wheel_spins,
+                "unverified_referrals": int(row["unverified_referrals"] or 0),
+                "burst_hour_limit": self.referral_burst_hour_limit,
+                "burst_day_limit": self.referral_burst_day_limit,
+            },
         }
 
     # ---------- الحظر والاشتباه (إحالات وهمية) ----------
@@ -835,7 +923,8 @@ class MiningStore:
         """صرف مكافآت إحالة محجوزة بعد إلغاء الاشتباه/الحظر عن الداعي."""
         rows = conn.execute(
             "SELECT telegram_id FROM users WHERE referred_by = ?"
-            " AND verified_wallet IS NOT NULL AND referral_bonus_paid = 0",
+            " AND verified_wallet IS NOT NULL AND referral_bonus_paid = 0"
+            " AND is_flagged = 0 AND is_banned = 0",
             (referrer_id,),
         ).fetchall()
         for r in rows:
@@ -850,6 +939,99 @@ class MiningStore:
                 (self.referral_wheel_spins * len(rows), referrer_id),
             )
         return len(rows)
+
+    def _release_bonus_for_friend(self, conn, friend_id: int) -> bool:
+        """صرف مكافأة صديق موثّق بعد إلغاء اشتباهه إن كان الداعي سليمًا."""
+        friend = conn.execute(
+            "SELECT referred_by, referral_bonus_paid, verified_wallet,"
+            " is_flagged, is_banned FROM users WHERE telegram_id = ?",
+            (friend_id,),
+        ).fetchone()
+        if (
+            friend is None or not friend["referred_by"]
+            or friend["referral_bonus_paid"] or not friend["verified_wallet"]
+            or friend["is_flagged"] or friend["is_banned"]
+        ):
+            return False
+        referrer = conn.execute(
+            "SELECT is_flagged, is_banned FROM users WHERE telegram_id = ?",
+            (friend["referred_by"],),
+        ).fetchone()
+        if referrer is None or referrer["is_flagged"] or referrer["is_banned"]:
+            return False
+        conn.execute(
+            "UPDATE users SET referral_bonus_paid = 1 WHERE telegram_id = ?",
+            (friend_id,),
+        )
+        conn.execute(
+            "UPDATE users SET wheel_spins = wheel_spins + ?"
+            " WHERE telegram_id = ?",
+            (self.referral_wheel_spins, friend["referred_by"]),
+        )
+        return True
+
+    def scan_fake_referrals(self, now: float | None = None) -> dict:
+        """فحص شامل بطلب الإدارة: رشق إحالات + محفظة موحدة مكررة.
+
+        يعلّم المشتبهين فقط (لا حظر تلقائي أبدًا)، فتتجمّد مكافآت
+        إحالتهم ويُمنع سحبهم حتى مراجعة الإدارة. حسابات الإدارة
+        المحمية والمحظورون أصلًا لا يُعلَّمون من جديد.
+        """
+        now = time.time() if now is None else now
+        newly: list[dict] = []
+        with self._tx() as conn:
+            referrers = conn.execute(
+                "SELECT DISTINCT referred_by AS rid FROM users"
+                " WHERE referred_by IS NOT NULL"
+            ).fetchall()
+            for r in referrers:
+                rid = int(r["rid"])
+                if self._detect_referral_burst(conn, rid, now):
+                    row = conn.execute(
+                        "SELECT flag_reason FROM users WHERE telegram_id = ?",
+                        (rid,),
+                    ).fetchone()
+                    newly.append({
+                        "telegram_id": rid, "id": rid,
+                        "reason": row["flag_reason"] if row else "",
+                    })
+            # محفظة موحدة مربوطة بأكثر من حساب (بيانات قديمة)
+            wallets: dict[str, list[int]] = {}
+            for r in conn.execute(
+                "SELECT telegram_id, verified_wallet, referred_by,"
+                " is_banned, is_flagged FROM users"
+                " WHERE verified_wallet IS NOT NULL"
+            ).fetchall():
+                key = normalize_ton_address(r["verified_wallet"]) or r["verified_wallet"]
+                wallets.setdefault(key, []).append(r)
+            for rows in wallets.values():
+                if len(rows) < 2:
+                    continue
+                for r in rows:
+                    tid = int(r["telegram_id"])
+                    if (
+                        tid in self.protected_ids
+                        or r["is_banned"] or r["is_flagged"]
+                    ):
+                        continue
+                    reason = "محفظة موثّقة مربوطة بأكثر من حساب"
+                    self._flag_user(conn, tid, reason, now)
+                    newly.append({"telegram_id": tid, "id": tid, "reason": reason})
+                    if r["referred_by"] and int(r["referred_by"]) not in self.protected_ids:
+                        self._flag_user(
+                            conn, int(r["referred_by"]),
+                            "صديق مدعو: " + reason, now,
+                        )
+        stats = self.admin_stats(now=now)
+        return {
+            "newly_flagged": newly,
+            "newly_flagged_count": len(newly),
+            "flagged_users": stats["flagged_users"],
+            "banned_users": stats["banned_users"],
+            "held_referral_bonuses": stats["held_referral_bonuses"],
+            "frozen_spins": stats["frozen_spins"],
+            "unverified_referrals": stats["unverified_referrals"],
+        }
 
     def set_banned(
         self, telegram_id: int, banned: bool, now: float | None = None
@@ -876,6 +1058,7 @@ class MiningStore:
                     (telegram_id,),
                 )
                 self._release_held_referral_bonuses(conn, telegram_id)
+                self._release_bonus_for_friend(conn, telegram_id)
             return True, "banned" if banned else "unbanned"
 
     def set_flagged(
@@ -904,13 +1087,16 @@ class MiningStore:
                 (telegram_id,),
             )
             self._release_held_referral_bonuses(conn, telegram_id)
+            self._release_bonus_for_friend(conn, telegram_id)
             return True, "unflagged"
 
     def _list_admin_users(self, where: str, order: str, limit: int | None,
                           now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
         limit_sql = " LIMIT ?" if limit is not None else ""
-        params: tuple = (self._day_key(now),) + ((limit,) if limit is not None else ())
+        params: tuple = (self._day_key(now), now - 24 * 3600.0) + (
+            (limit,) if limit is not None else ()
+        )
         with self._connect() as conn:
             rows = conn.execute(
                 f"""
@@ -928,7 +1114,23 @@ class MiningStore:
                                    AND a."day" = ?), 0) AS ads_today,
                        COALESCE((SELECT SUM(a."count") FROM ad_views a
                                  WHERE a.telegram_id = u.telegram_id), 0)
-                           AS ads_total
+                           AS ads_total,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id
+                          AND r.verified_wallet IS NULL)
+                           AS unverified_referrals,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id
+                          AND r.verified_wallet IS NULL
+                          AND r.created_at > ?)
+                           AS unverified_referrals_24h,
+                       (SELECT COUNT(*) FROM users r
+                        WHERE r.referred_by = u.telegram_id
+                          AND r.verified_wallet IS NOT NULL
+                          AND r.referral_bonus_paid = 0
+                          AND (u.is_flagged = 1 OR u.is_banned = 1
+                               OR r.is_flagged = 1 OR r.is_banned = 1))
+                           AS held_referral_bonuses
                 FROM users u
                 {where}
                 ORDER BY {order}
@@ -944,6 +1146,28 @@ class MiningStore:
             d["is_flagged"] = bool(d["is_flagged"])
             d["ads_today"] = int(d.get("ads_today") or 0)
             d["ads_total"] = int(d.get("ads_total") or 0)
+            d["id"] = d["telegram_id"]
+            d["unverified_referrals"] = int(d.get("unverified_referrals") or 0)
+            d["unverified_referrals_24h"] = int(
+                d.get("unverified_referrals_24h") or 0
+            )
+            d["held_referral_bonuses"] = int(d.get("held_referral_bonuses") or 0)
+            d["frozen_spins"] = (
+                d["held_referral_bonuses"] * self.referral_wheel_spins
+            )
+            # درجة خطورة تقريبية لترتيب مراجعة الإدارة فقط
+            if d["is_banned"]:
+                risk = 100
+            elif d["is_flagged"]:
+                reason = d.get("flag_reason") or ""
+                risk = 90 if "محفظة" in reason or "معاملة" in reason else 70
+                risk = min(99, risk + min(20, d["unverified_referrals_24h"]))
+            else:
+                risk = min(40, d["unverified_referrals_24h"] * 2)
+            d["risk_score"] = int(risk)
+            d["risk_level"] = (
+                "high" if risk >= 70 else "medium" if risk >= 30 else "low"
+            )
             d["status"] = (
                 "banned" if d["is_banned"]
                 else "flagged" if d["is_flagged"] else "normal"
@@ -1323,7 +1547,10 @@ class MiningStore:
                 "SELECT * FROM users WHERE telegram_id = ?",
                 (user["referred_by"],),
             ).fetchone()
-            hold = bool(
+            friend_flagged = bool(
+                "is_flagged" in user.keys() and user["is_flagged"]
+            )
+            hold = friend_flagged or bool(
                 referrer is not None and (
                     self._row_banned(referrer)
                     or ("is_flagged" in referrer.keys() and referrer["is_flagged"])
@@ -1654,6 +1881,9 @@ class MiningStore:
             ).fetchone()
             if self._row_banned(row):
                 result = (False, "banned", None)
+            elif "is_flagged" in row.keys() and row["is_flagged"]:
+                # مشتبه: السحب مجمّد حتى مراجعة الإدارة (لا حظر تلقائي)
+                result = (False, "withdrawal_frozen", None)
             elif not row["verified_wallet"]:
                 result = (False, "not_verified", None)
             elif amount < self.min_withdrawal:
@@ -1694,11 +1924,14 @@ class MiningStore:
                 return False, "already_decided"
             if approve:
                 owner = conn.execute(
-                    "SELECT is_banned FROM users WHERE telegram_id = ?",
+                    "SELECT is_banned, is_flagged FROM users"
+                    " WHERE telegram_id = ?",
                     (wd["telegram_id"],),
                 ).fetchone()
                 if owner is not None and self._row_banned(owner):
                     return False, "banned"
+                if owner is not None and owner["is_flagged"]:
+                    return False, "withdrawal_frozen"
                 conn.execute(
                     "UPDATE withdrawals SET status = 'approved', decided_at = ?"
                     " WHERE id = ?",

@@ -132,6 +132,7 @@ ERROR_MESSAGES = {
     "invalid_target": "المستوى الهدف غير صالح، اختر مستوى أعلى من مستواك الحالي وحتى 100.",
     "insufficient_balance": "رصيدك ما بيكفي.",
     "below_minimum": "المبلغ أقل من الحد الأدنى للسحب.",
+    "withdrawal_frozen": "سحبك مجمّد مؤقتًا لمراجعة الإدارة بسبب اشتباه بإحالات وهمية. تواصل مع الإدارة.",
     "already_verified": "محفظتك موثّقة أصلًا.",
     "wallet_used": "هالمحفظة مربوطة بحساب ثاني.",
     "tx_used": "رقم المعاملة هاد مستخدم من قبل.",
@@ -148,7 +149,7 @@ ERROR_MESSAGES = {
 }
 
 # رموز تُرجع 403 بدل 400
-FORBIDDEN_CODES = {"not_verified", "forbidden", "banned"}
+FORBIDDEN_CODES = {"not_verified", "forbidden", "banned", "withdrawal_frozen"}
 
 
 def env_float(name: str, default: float) -> float:
@@ -186,6 +187,7 @@ def build_store() -> MiningStore:
         ad_reward=env_float("AD_REWARD", 0.05),
         daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
         channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
+        protected_ids=env_admin_ids(),
     )
     store.ensure_default_tasks(os.environ.get("CHANNEL_URL", ""))
     return store
@@ -559,6 +561,8 @@ def create_app(
     }
 
     store = app.config["STORE"]
+    # درع الحماية لا يعلّم حسابات الإدارة كمشتبهة تلقائيًا
+    store.protected_ids = set(store.protected_ids) | set(app.config["ADMIN_IDS"])
 
     # ---------- CORS (الواجهة على GitHub Pages) ----------
     @app.after_request
@@ -803,6 +807,18 @@ def create_app(
         if err is not None:
             return err
         return jsonify(ok=True, code="ok", **admin_category_lists())
+
+    @app.post("/api/admin/scan")
+    def api_admin_scan():
+        """فحص الحسابات الوهمية ورشق الإحالات الآن (تعليم فقط، لا حظر)."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        scan = store.scan_fake_referrals()
+        return jsonify(
+            ok=True, code="ok", scan=scan, stats=store.admin_stats(),
+            **admin_category_lists(),
+        )
 
     @app.get("/api/admin/banned")
     def api_admin_banned():
