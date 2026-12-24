@@ -420,11 +420,14 @@
   }
 
   /* ---------- roadmap ---------- */
-  .roadmap-entry{width:100%;text-align:right;display:flex;align-items:center;gap:13px;cursor:pointer;color:var(--txt)}
+  .roadmap-entry{width:100%;text-align:start;display:flex;align-items:center;gap:13px;cursor:pointer;color:var(--txt);
+    background:linear-gradient(135deg,rgba(212,175,55,.34),rgba(48,36,11,.92) 55%,rgba(13,10,4,.95));
+    border:2px solid rgba(249,226,156,.95);box-shadow:0 0 0 1px rgba(212,175,55,.35),0 14px 38px rgba(0,0,0,.6),0 0 34px rgba(212,175,55,.55),inset 0 1px 0 rgba(255,243,214,.35);
+    position:relative;z-index:2;opacity:1;visibility:visible}
   .roadmap-entry:active{transform:scale(.99)}
   .roadmap-entry .up-ico{flex:none}
   .roadmap-entry .rm-txt{flex:1;min-width:0}
-  .roadmap-entry .rm-title{font-size:17px;font-weight:900;color:var(--cream)}
+  .roadmap-entry .rm-title{font-size:19px;font-weight:900;color:#fff3d6;text-shadow:0 0 16px rgba(212,175,55,.65)}
   .roadmap-entry .rm-sub{color:var(--mut);font-size:13px;line-height:1.65;margin-top:2px}
   .roadmap-entry .rm-arrow{flex:none;color:#f5d76e;font-size:22px;font-weight:900;text-shadow:0 0 12px rgba(212,175,55,.8)}
   .supply-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
@@ -521,7 +524,7 @@
     </div>
 
     <button class="card roadmap-entry" id="btnRoadmap" type="button" aria-label="فتح خارطة الطريق">
-      <div class="up-ico"><svg><use href="#i-map"/></svg></div>
+      <div class="up-ico gold"><svg><use href="#i-map"/></svg></div>
       <div class="rm-txt">
         <div class="rm-title">خارطة الطريق · 4 مواسم</div>
         <div class="rm-sub">إصدار <span class="num ltr">100M NIC</span>، حرق <span class="num ltr">50M</span>، وتوزيع <span class="num ltr">12.5M</span> كل موسم</div>
