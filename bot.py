@@ -74,7 +74,7 @@ store = MiningStore(
     channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
     protected_ids=ADMIN_IDS,
 )
-store.ensure_default_tasks(os.environ.get("CHANNEL_URL", ""))
+store.ensure_default_tasks(CHANNEL_URL)
 
 BTN_MINE = "⛏️ Start Mining"
 BTN_CLAIM = "🎁 Claim Reward"
@@ -670,7 +670,6 @@ async def done_task(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         ),
         "already_done": "You already completed this task.",
         "no_task": "Task not found.",
-        "no_channel_url": "The channel link is not set right now. Try again shortly.",
         "banned": "Your account has been banned.",
     }
     await reply(update, messages.get(code, code))

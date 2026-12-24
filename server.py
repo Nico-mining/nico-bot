@@ -40,6 +40,7 @@ except ImportError:  # pragma: no cover
 
 from mining import (
     BOT_COMMANDS,
+    DEFAULT_CHANNEL_URL,
     MiningStore,
     format_amount,
     format_duration_en,
@@ -57,8 +58,7 @@ DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 # حساب الإدارة الذي يتواصل معه المستخدمون عند الحظر أو طلب الدعم
 ADMIN_CONTACT_URL = "https://t.me/Nicotine_Support"
 
-# قناة المشروع (قابلة للتجاوز بمتغير CHANNEL_URL)
-DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
+# قناة المشروع الافتراضية من mining.py (قابلة للتجاوز بمتغير CHANNEL_URL)
 
 # فترة تهدئة الرد التلقائي على حساب Telegram Business: مرة كل 6 ساعات
 BUSINESS_AUTO_REPLY_COOLDOWN_SECONDS = 6 * 3600
@@ -128,7 +128,6 @@ ERROR_MESSAGES = {
     "not_ready": "لسا ما انتهت جلسة التعدين، ارجع بعد اكتمال 24 ساعة.",
     "too_soon": "أخدت مكافأة اليوم أصلًا، ارجع بعد 24 ساعة.",
     "no_task": "ما لقينا هالمهمة.",
-    "no_channel_url": "رابط القناة غير مضبوط حاليًا، حاول بعد قليل.",
     "already_done": "عملت هالمهمة من قبل.",
     "not_verified": "لازم توثّق محفظتك أولًا.",
     "max_level": "وصلت لأعلى مستوى.",
@@ -192,7 +191,9 @@ def build_store() -> MiningStore:
         channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
         protected_ids=env_admin_ids(),
     )
-    store.ensure_default_tasks(os.environ.get("CHANNEL_URL", ""))
+    store.ensure_default_tasks(
+        os.environ.get("CHANNEL_URL", "").strip() or DEFAULT_CHANNEL_URL
+    )
     return store
 
 
@@ -598,6 +599,9 @@ def create_app(
     }
 
     store = app.config["STORE"]
+    # مهمة القناة تتبع الرابط المحسوم (الافتراضي عند غياب CHANNEL_URL)
+    # حتى تُصلَح مهمة قديمة أُنشئت برابط فارغ
+    store.ensure_default_tasks(app.config["CHANNEL_URL"])
     # درع الحماية لا يعلّم حسابات الإدارة كمشتبهة تلقائيًا
     store.protected_ids = set(store.protected_ids) | set(app.config["ADMIN_IDS"])
 

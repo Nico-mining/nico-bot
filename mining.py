@@ -75,6 +75,10 @@ BOT_COMMANDS = (
 # (يغطي من فاته التنبيه لأن تسجيله سبق /start أو تأخر نشر الخادم).
 NEW_USER_ALERT_BACKFILL_GRACE_SECONDS = 24 * 3600
 
+# قناة المشروع الافتراضية: تعمل مهمة الانضمام دون ضبط CHANNEL_URL،
+# والمتغير يبقى لتجاوز الرابط عند الحاجة فقط.
+DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
+
 
 def normalize_database_url(url: str) -> str:
     """تطبيع رابط Postgres: مخطط postgresql:// وSSL إجباري لـ Neon."""
@@ -1563,7 +1567,12 @@ class MiningStore:
 
     # ---------- ad tasks ----------
 
-    def ensure_default_tasks(self, channel_url: str = "") -> None:
+    def ensure_default_tasks(
+        self, channel_url: str = DEFAULT_CHANNEL_URL
+    ) -> None:
+        # رابط فارغ (غياب CHANNEL_URL) يعني الافتراضي، لا مهمة بلا رابط:
+        # هكذا تُصلَح أيضًا مهمة قديمة أُنشئت برابط فارغ.
+        channel_url = (channel_url or "").strip() or DEFAULT_CHANNEL_URL
         with self._tx() as conn:
             exists = conn.execute(
                 "SELECT id FROM tasks WHERE title = ?", ("انضم إلى القناة",)
@@ -1574,17 +1583,12 @@ class MiningStore:
                     ("انضم إلى القناة", channel_url, self.channel_task_reward),
                 )
             else:
-                # تحديث المكافأة والرابط إن تغيّرا (مثل تخفيف الاقتصاد)
-                if channel_url:
-                    conn.execute(
-                        "UPDATE tasks SET url = ?, reward = ? WHERE title = ?",
-                        (channel_url, self.channel_task_reward, "انضم إلى القناة"),
-                    )
-                else:
-                    conn.execute(
-                        "UPDATE tasks SET reward = ? WHERE title = ?",
-                        (self.channel_task_reward, "انضم إلى القناة"),
-                    )
+                # تحديث المكافأة والرابط إن تغيّرا (مثل تخفيف الاقتصاد)،
+                # بما فيه إصلاح رابط فارغ من إنشاء قديم بلا CHANNEL_URL
+                conn.execute(
+                    "UPDATE tasks SET url = ?, reward = ? WHERE title = ?",
+                    (channel_url, self.channel_task_reward, "انضم إلى القناة"),
+                )
 
     def add_task(self, title: str, url: str, reward: float) -> int:
         with self._tx() as conn:
@@ -1607,7 +1611,12 @@ class MiningStore:
                 """,
                 (telegram_id,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        tasks = [dict(r) for r in rows]
+        for task in tasks:
+            # مهمة قناة قديمة برابط فارغ تظهر بالرابط الافتراضي
+            if task["title"] == "انضم إلى القناة" and not (task["url"] or "").strip():
+                task["url"] = DEFAULT_CHANNEL_URL
+        return tasks
 
     def complete_task(
         self, telegram_id: int, task_id: int, now: float | None = None
@@ -1626,10 +1635,15 @@ class MiningStore:
                 result = (False, "banned")
             elif task is None:
                 result = (False, "no_task")
-            elif task["title"] == "انضم إلى القناة" and not (task["url"] or "").strip():
-                # لا مكافأة لمهمة قناة بلا رابط مضبوط (CHANNEL_URL)
-                result = (False, "no_channel_url")
             else:
+                if task["title"] == "انضم إلى القناة" and not (
+                    task["url"] or ""
+                ).strip():
+                    # مهمة قديمة برابط فارغ: تُصلَح للافتراضي وتُمنح المكافأة
+                    conn.execute(
+                        "UPDATE tasks SET url = ? WHERE id = ?",
+                        (DEFAULT_CHANNEL_URL, task_id),
+                    )
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO user_tasks"
                     " (telegram_id, task_id, completed_at) VALUES (?, ?, ?)",
