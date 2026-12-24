@@ -707,7 +707,6 @@
         <div class="step"><span class="n">3</span><p>تصلك <b>لفتان إضافيتان على عجلة الحظ</b> فور اكتمال توثيقه. الإحالة غير الموثّقة لا تمنح أي مكافأة.</p></div>
       </div>
     </div>
-    <button class="demo-link" id="btnSimFriend" type="button">محاكاة توثيق صديق جديد (+2 لفّة عجلة) — للتجربة في النموذج فقط</button>
   </section>
 </main>
 
@@ -1556,21 +1555,6 @@
     }
   });
 
-  $("btnSimFriend").addEventListener("click", function(){
-    if(API_BASE){ toast("شارك رابط دعوتك، وستحصل على لفتين عند توثيق صديقك محفظته."); return; }
-    state.referrals += 1;
-    state.verifiedReferrals += 1;
-    state.referralSpinsEarned += 2;
-    state.verifiedReferralsToday += 1;
-    state.extraSpins += 2;
-    $("statRefs").textContent = state.referrals;
-    $("friendsVerified").textContent = state.verifiedReferrals;
-    $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
-    $("referralSpinsEarned").textContent = state.referralSpinsEarned;
-    renderExtraSpins();
-    tickWheel();
-    toast("وثّق صديق جديد محفظته (محاكاة)! ربحت لفتين إضافيتين على عجلة الحظ. المتبقي: " + state.extraSpins);
-  });
 
   /* ---------- init & ticker ---------- */
   renderBalance(false);
