@@ -57,10 +57,13 @@
 
   /* ---------- header ---------- */
   .topbar{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-  .avatar{width:52px;height:52px;flex:none;border-radius:50%;display:grid;place-items:center;
+  .avatar{width:52px;height:52px;flex:none;border-radius:50%;display:grid;place-items:center;overflow:hidden;position:relative;
     font-family:"Orbitron";font-weight:800;font-size:24px;color:var(--ink);
     background:radial-gradient(circle at 32% 28%,#f9e29c,#d4af37 55%,#8a6d1f);
     border:2px solid rgba(249,226,156,.85);box-shadow:0 0 18px rgba(212,175,55,.65),inset 0 0 14px rgba(255,255,255,.35)}
+  .avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+  .who .name .user-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+  .who .sub .user-handle{color:#f9e29c;font-weight:700}
   .who{flex:1;min-width:0}
   .who .name{font-size:20px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .lvl-badge{font-family:"Orbitron";font-size:11px;font-weight:800;color:#f9e29c;
@@ -373,8 +376,6 @@
     background:linear-gradient(90deg,rgba(138,109,31,.45),rgba(60,44,8,.45));border:1px solid rgba(245,215,110,.75);
     border-radius:999px;padding:8px 16px;box-shadow:0 0 20px rgba(212,175,55,.45)}
   .spin-badge .num{color:#fff3d6;font-size:17px;text-shadow:0 0 12px rgba(212,175,55,.95)}
-  .ads-count{font-size:34px;font-weight:800;color:var(--cream);text-shadow:0 0 20px rgba(212,175,55,.85),0 0 36px rgba(184,134,11,.5)}
-  .ads-count small{font-size:16px;color:var(--mut)}
   .btn-ad{width:100%;margin-top:14px;border:2px solid rgba(249,226,156,.9);border-radius:16px;padding:15px;color:var(--ink);font-size:18px;font-weight:900;
     background:var(--grad);box-shadow:0 10px 28px rgba(212,175,55,.55),0 0 24px rgba(245,215,110,.4);
     display:flex;align-items:center;justify-content:center;gap:9px}
@@ -426,10 +427,10 @@
   <!-- ================= HOME ================= -->
   <section class="screen active" id="screen-home" aria-label="الرئيسية">
     <div class="topbar">
-      <div class="avatar" aria-hidden="true">N</div>
+      <div class="avatar" id="userAvatar" aria-hidden="true"><span id="userAvatarInitial">N</span><img id="userAvatarImg" alt="" hidden></div>
       <div class="who">
-        <div class="name"><span class="ltr">Miner</span><span class="lvl-badge" id="lvlBadge">LVL 1</span></div>
-        <div class="sub">أهلاً بعودتك · عملة <span class="ltr">Nicotine</span></div>
+        <div class="name"><span class="user-name" id="userName">Miner</span><span class="lvl-badge" id="lvlBadge">LVL 1</span></div>
+        <div class="sub" id="userSub">أهلاً بعودتك · عملة <span class="ltr">Nicotine</span></div>
       </div>
       <div class="session-chip"><svg><use href="#i-clock"/></svg><span class="num ltr">24h</span></div>
     </div>
@@ -588,11 +589,9 @@
         <span class="mine-status on" id="adsStatus">متاح</span>
       </div>
       <div style="text-align:center;margin-top:10px">
-        <div class="ads-count num ltr"><span id="adsWatched">0</span></div>
-        <p class="hint">إعلاناً شاهدته اليوم · كل إعلان يمنحك <b class="num ltr">+0.05 NIC</b></p>
+        <p class="hint">كل إعلان يمنحك <b class="num ltr">+0.05 NIC</b></p>
       </div>
       <div class="mine-meta">
-        <span id="adsEarned">ربحت من الإعلانات اليوم: <b class="num ltr">0 NIC</b></span>
         <span id="adsRemaining">الإعلانات متاحة الآن</span>
       </div>
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +0.05 NIC</span></button>
@@ -803,6 +802,31 @@
   /* ---------- ربط API الحقيقي (يعمل فقط عند تعبئة API_BASE) ---------- */
   function tgInitData(){
     return (window.Telegram && window.Telegram.WebApp) ? (window.Telegram.WebApp.initData || "") : "";
+  }
+  function renderTelegramProfile(){
+    var tg = window.Telegram && window.Telegram.WebApp;
+    var u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+    if(!u) return;
+    var fullName = [u.first_name, u.last_name].filter(Boolean).join(" ").trim();
+    var displayName = fullName || (u.username ? "@" + u.username : "");
+    if(displayName) $("userName").textContent = displayName;
+    if(u.username){
+      var sub = $("userSub");
+      sub.textContent = "";
+      var handle = document.createElement("span");
+      handle.className = "user-handle ltr";
+      handle.textContent = "@" + u.username;
+      sub.appendChild(handle);
+      sub.appendChild(document.createTextNode(" · عملة Nicotine"));
+    }
+    var initialSource = (u.first_name || u.username || "N").trim();
+    if(initialSource) $("userAvatarInitial").textContent = initialSource.charAt(0).toUpperCase();
+    if(u.photo_url && /^https:\/\//i.test(u.photo_url)){
+      var img = $("userAvatarImg");
+      img.onload = function(){ img.hidden = false; };
+      img.onerror = function(){ img.hidden = true; img.removeAttribute("src"); };
+      img.src = u.photo_url;
+    }
   }
   function apiFetch(path, method, body){
     return fetch(API_BASE + path, {
@@ -1439,8 +1463,6 @@
 
   /* ---------- ads: 0.05 NIC each ---------- */
   function renderAds(){
-    $("adsWatched").textContent = state.adsWatched;
-    $("adsEarned").innerHTML = 'ربحت من الإعلانات اليوم: <b class="num ltr">' + fmt(state.adsWatched * 0.05) + ' NIC</b>';
     $("adsRemaining").textContent = "الإعلانات متاحة الآن";
     var btn = $("btnWatchAd");
     if(!state.adsWatching){
@@ -1465,7 +1487,7 @@
       }
       state.adsWatched = state.adsWatched + 1;
       renderAds();
-      addBalance(0.05, "انتهى الإعلان: +0.05 NIC · شاهدت " + state.adsWatched + " إعلان اليوم.");
+      addBalance(0.05, "انتهى الإعلان: +0.05 NIC");
     }).catch(function(){
       state.adsWatching = false;
       renderAds();
@@ -1554,6 +1576,7 @@
 
 
   /* ---------- init & ticker ---------- */
+  renderTelegramProfile();
   renderBalance(false);
   renderLevel();
   if(API_BASE){
