@@ -408,6 +408,45 @@
   @media(prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
   }
+
+  /* ---------- roadmap ---------- */
+  .roadmap-entry{width:100%;text-align:right;display:flex;align-items:center;gap:13px;cursor:pointer;color:var(--txt)}
+  .roadmap-entry:active{transform:scale(.99)}
+  .roadmap-entry .up-ico{flex:none}
+  .roadmap-entry .rm-txt{flex:1;min-width:0}
+  .roadmap-entry .rm-title{font-size:17px;font-weight:900;color:var(--cream)}
+  .roadmap-entry .rm-sub{color:var(--mut);font-size:13px;line-height:1.65;margin-top:2px}
+  .roadmap-entry .rm-arrow{flex:none;color:#f5d76e;font-size:22px;font-weight:900;text-shadow:0 0 12px rgba(212,175,55,.8)}
+  .supply-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+  .supply-box{background:rgba(5,4,2,.72);border:1px solid rgba(212,175,55,.5);border-radius:16px;padding:13px 6px;text-align:center;
+    box-shadow:inset 0 1px 0 rgba(255,243,214,.12),0 0 16px rgba(212,175,55,.14)}
+  .supply-box .v{font-size:21px;font-weight:800;color:#f9e29c;text-shadow:0 0 14px rgba(212,175,55,.75)}
+  .supply-box .v small{font-size:11px;color:var(--gold2)}
+  .supply-box .k{color:var(--mut);font-size:12.5px;font-weight:800;margin-top:3px}
+  .dist-bar{display:flex;gap:3px;margin-top:16px;border-radius:12px;overflow:hidden;border:1px solid rgba(245,215,110,.55)}
+  .dist-bar span{flex:1;text-align:center;padding:9px 2px;font-size:12px;font-weight:900;color:var(--ink);
+    background:linear-gradient(180deg,#f9e29c,#d4af37)}
+  .dist-bar span:nth-child(2){background:linear-gradient(180deg,#f3d9a4,#c9971c)}
+  .dist-bar span:nth-child(3){background:linear-gradient(180deg,#e9c452,#b8860b)}
+  .dist-bar span:nth-child(4){background:linear-gradient(180deg,#d4af37,#8a6d1f);color:#fff3d6}
+  .dist-note{color:var(--mut);font-size:13px;line-height:1.7;margin:10px 0 0;text-align:center}
+  .dist-note b{color:#f9e29c}
+  .season{position:relative;padding-inline-start:52px}
+  .season .s-num{position:absolute;inset-inline-start:16px;top:16px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+    font-family:"Orbitron";font-weight:800;font-size:13px;color:var(--ink);
+    background:radial-gradient(circle at 34% 28%,#f9e29c,#d4af37 60%,#8a6d1f);
+    border:1px solid rgba(249,226,156,.85);box-shadow:0 0 12px rgba(212,175,55,.6)}
+  .season .s-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .season h2{font-size:17.5px}
+  .season .s-alloc{color:#f9e29c;font-weight:900;font-size:13.5px}
+  .season .hint{margin-top:5px}
+  .season .s-status{display:inline-block;margin-top:10px;font-size:12px;font-weight:900;border-radius:999px;padding:4px 12px;
+    border:1px solid rgba(245,215,110,.65);color:#f9e29c;background:rgba(138,109,31,.22)}
+  .season.now{border-color:rgba(249,226,156,.9);box-shadow:0 12px 38px rgba(0,0,0,.6),0 0 34px rgba(212,175,55,.45),inset 0 1px 0 rgba(255,243,214,.18)}
+  .season.now .s-status{background:var(--grad);color:var(--ink);border-color:rgba(249,226,156,.9)}
+  .btn-back{display:inline-flex;align-items:center;gap:7px;background:rgba(138,109,31,.18);border:1px solid var(--line-c);
+    color:#f9e29c;font-weight:900;font-size:14px;border-radius:13px;padding:9px 16px;margin-bottom:14px}
+  .btn-back:active{transform:scale(.97)}
 </style>
 </head>
 <body>
@@ -435,6 +474,7 @@
     <symbol id="i-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6Z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></symbol>
   </defs>
 </svg>
 
@@ -468,6 +508,15 @@
         <button class="btn-withdraw" id="btnGoWithdraw" type="button"><svg><use href="#i-up"/></svg>سحب</button>
       </div>
     </div>
+
+    <button class="card roadmap-entry" id="btnRoadmap" type="button" aria-label="فتح خارطة الطريق">
+      <div class="up-ico"><svg><use href="#i-map"/></svg></div>
+      <div class="rm-txt">
+        <div class="rm-title">خارطة الطريق · 4 مواسم</div>
+        <div class="rm-sub">إصدار <span class="num ltr">100M NIC</span>، حرق <span class="num ltr">50M</span>، وتوزيع <span class="num ltr">12.5M</span> كل موسم</div>
+      </div>
+      <div class="rm-arrow" aria-hidden="true">‹</div>
+    </button>
 
     <div class="stage" aria-hidden="true">
       <span class="spark s1"></span><span class="spark pink s2"></span><span class="spark gold s3"></span>
@@ -563,6 +612,54 @@
         <li><svg><use href="#i-gift"/></svg><span>مكافأة الإحالة <b>لفتان إضافيتان على عجلة الحظ</b> تُمنحان فقط بعد أن يوثّق صديقك محفظته.</span></li>
         <li><svg><use href="#i-wallet"/></svg><span>السحب للموثّقين فقط، بحد أدنى <b class="num ltr">30 NIC</b> وبمراجعة يدوية من الإدارة.</span></li>
       </ul>
+    </div>
+  </section>
+
+  <!-- ================= ROADMAP ================= -->
+  <section class="screen" id="screen-roadmap" aria-label="خارطة الطريق">
+    <button class="btn-back" id="btnRoadmapBack" type="button">› رجوع للرئيسية</button>
+    <h2 class="screen-title">خارطة الطريق · 4 مواسم</h2>
+    <p class="screen-sub">خطة عملة Nicotine على أربعة مواسم، كل موسم شهر، ولكل موسم حصته من التوزيع.</p>
+
+    <div class="card">
+      <h2>إصدار العملة وتوزيعها</h2>
+      <div class="supply-grid">
+        <div class="supply-box"><div class="v num ltr">100M <small>NIC</small></div><div class="k">إجمالي الإصدار</div></div>
+        <div class="supply-box"><div class="v num ltr">50M <small>NIC</small></div><div class="k">يُحرق</div></div>
+        <div class="supply-box"><div class="v num ltr">50M <small>NIC</small></div><div class="k">المتبقي للتوزيع</div></div>
+      </div>
+      <div class="dist-bar" aria-hidden="true">
+        <span class="num ltr">12.5M</span><span class="num ltr">12.5M</span><span class="num ltr">12.5M</span><span class="num ltr">12.5M</span>
+      </div>
+      <p class="dist-note">المتبقي <b class="num ltr">50M NIC</b> موزّع بالتساوي: <b class="num ltr">12.5M NIC</b> لكل موسم من المواسم الأربعة، وباقي الحصص مقفولة حتى موسمها.</p>
+    </div>
+
+    <div class="card season now">
+      <div class="s-num num">1</div>
+      <div class="s-head"><h2>الموسم الأول · بناء الجمهور</h2><span class="s-alloc num ltr">12.5M NIC</span></div>
+      <p class="hint">بناء جمهور البوت وتكبير المجتمع، ويفتح السحب في <b>نهاية الموسم الأول بتاريخ 1 فبراير 2027</b>.</p>
+      <span class="s-status">جارٍ الآن</span>
+    </div>
+
+    <div class="card season">
+      <div class="s-num num">2</div>
+      <div class="s-head"><h2>الموسم الثاني · الإدراج والسيولة</h2><span class="s-alloc num ltr">12.5M NIC</span></div>
+      <p class="hint">إدراج العملة وبناء السيولة حتى يقدر المستخدمون يبيعوا ويشتروا بسهولة.</p>
+      <span class="s-status">قادم</span>
+    </div>
+
+    <div class="card season">
+      <div class="s-num num">3</div>
+      <div class="s-head"><h2>الموسم الثالث · الشراكات</h2><span class="s-alloc num ltr">12.5M NIC</span></div>
+      <p class="hint">شراكات مع قنوات ومشاريع كريبتو لتوسيع انتشار Nicotine وجمهورها.</p>
+      <span class="s-status">قادم</span>
+    </div>
+
+    <div class="card season">
+      <div class="s-num num">4</div>
+      <div class="s-head"><h2>الموسم الرابع · التوسع والحرق الأخير</h2><span class="s-alloc num ltr">12.5M NIC</span></div>
+      <p class="hint">توسع المشروع وإتمام الحرق الأخير حتى يستقر إجمالي العملة عند <b class="num ltr">50M NIC</b>.</p>
+      <span class="s-status">قادم</span>
     </div>
   </section>
 
@@ -686,7 +783,7 @@
         <h2>السحب</h2>
         <span class="mine-status">الحد الأدنى <span class="num ltr">30 NIC</span></span>
       </div>
-      <div class="gate-note"><svg><use href="#i-clock"/></svg><span><b>السحب يفتح 1 يناير</b> · الحد الأدنى <span class="num ltr">30 NIC</span></span></div>
+      <div class="gate-note"><svg><use href="#i-clock"/></svg><span><b>السحب يفتح نهاية الموسم الأول · 1 فبراير 2027</b> · الحد الأدنى <span class="num ltr">30 NIC</span></span></div>
       <div class="progress" role="progressbar" aria-label="التقدّم نحو الحد الأدنى للسحب" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" id="withdrawProgressWrap"><i id="withdrawProgress"></i></div>
       <div class="mine-meta">
         <span>رصيدك <b class="num ltr" id="withdrawBalance">0 NIC</b></span>
@@ -1132,6 +1229,8 @@
     setTimeout(function(){ $("btnMine").scrollIntoView({behavior:"smooth", block:"center"}); }, 60);
   });
   $("btnGoWithdraw").addEventListener("click", function(){ showScreen("wallet"); });
+  $("btnRoadmap").addEventListener("click", function(){ showScreen("roadmap"); });
+  $("btnRoadmapBack").addEventListener("click", function(){ showScreen("home"); });
 
   /* ---------- balance & level UI ---------- */
   function addBalance(amount, msg){

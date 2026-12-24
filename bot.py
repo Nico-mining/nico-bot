@@ -125,7 +125,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"• جلسة التعدين: 24 ساعة، ومكافأة مستواك الحالي "
         f"({state.level}) هي {coins(store.reward_for_level(state.level))}\n"
         f"• توثيق المحفظة: {format_amount(store.verification_ton)} TON\n"
-        f"• الحد الأدنى للسحب: {coins(store.min_withdrawal)} وللموثّقين فقط\n\n"
+        f"• الحد الأدنى للسحب: {coins(store.min_withdrawal)} وللموثّقين فقط\n"
+        "• السحب يفتح نهاية الموسم الأول بتاريخ 1 فبراير 2027\n\n"
         "العملات نقاط داخل البوت، والسحب بيخضع لشروط المشروع ومراجعة الإدارة.",
     )
 
@@ -305,6 +306,7 @@ async def withdraw_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         update,
         f"💰 رصيدك: {coins(state.balance)}\n"
         f"الحد الأدنى للسحب: {coins(store.min_withdrawal)}\n"
+        "السحب يفتح نهاية الموسم الأول بتاريخ 1 فبراير 2027\n"
         f"محفظة الاستلام: {state.verified_wallet}\n\n"
         "لطلب سحب ابعت:\n/withdraw <المبلغ>\n"
         "الطلب بيروح لمراجعة الإدارة قبل التنفيذ.",

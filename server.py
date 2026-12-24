@@ -1194,7 +1194,7 @@ def create_app(
                 + f"{format_amount(store.reward_for_level(state.level))} NIC\n"
                 + f"• Your balance: {format_amount(state.balance)} NIC\n"
                 + f"• Minimum withdrawal: {format_amount(store.min_withdrawal)} NIC "
-                + "for verified users only. Withdrawals open on January 1.\n\n"
+                + "for verified users only. Withdrawals open at the end of Season 1, on February 1, 2027.\n\n"
                 + "Tap the button below to open the app and start mining.",
                 with_app_button=True,
                 app_button_text="⛏️ Open NICO Mining",
