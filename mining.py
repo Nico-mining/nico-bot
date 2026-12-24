@@ -54,6 +54,19 @@ INTEGRITY_ERRORS: tuple[type[BaseException], ...] = (sqlite3.IntegrityError,) + 
 # بدل lastrowid الموجود في SQLite.
 _ID_TABLES = ("payments", "withdrawals", "tasks")
 
+# قائمة أوامر البوت الظاهرة عند ضغط زر «/» في تيليجرام.
+# تُسجَّل من server.py عبر setMyCommands ومن bot.py عند بدء polling،
+# حتى تبقى القائمة والردود متطابقة في المسارين.
+BOT_COMMANDS = (
+    ("start", "Start mining"),
+    ("mine", "Mine NICO coins"),
+    ("balance", "Check your balance"),
+    ("wheel", "Spin the wheel"),
+    ("tasks", "Daily tasks"),
+    ("invite", "Invite friends"),
+    ("withdraw", "Withdraw earnings"),
+)
+
 
 def normalize_database_url(url: str) -> str:
     """تطبيع رابط Postgres: مخطط postgresql:// وSSL إجباري لـ Neon."""
@@ -579,6 +592,14 @@ class MiningStore:
     @staticmethod
     def tier_for_level(level: int) -> tuple[str, str]:
         tiers = [("برونز", "🥉"), ("فضة", "🥈"), ("ذهب", "🥇"), ("بلاتين", "💠"), ("ألماس", "💎")]
+        return tiers[min(4, max(0, (level - 1) // 20))]
+
+    @staticmethod
+    def tier_for_level_en(level: int) -> tuple[str, str]:
+        tiers = [
+            ("Bronze", "🥉"), ("Silver", "🥈"), ("Gold", "🥇"),
+            ("Platinum", "💠"), ("Diamond", "💎"),
+        ]
         return tiers[min(4, max(0, (level - 1) // 20))]
 
     def price_for_next_level(self, current_level: int) -> float | None:
@@ -1968,3 +1989,51 @@ def format_amount(amount: float) -> str:
     if rounded == int(rounded):
         return str(int(rounded))
     return f"{rounded:.6f}".rstrip("0").rstrip(".")
+
+
+def format_duration_en(seconds: float) -> str:
+    """English duration for bot command replies (e.g. 23h 15m)."""
+    seconds = int(max(0, seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
+def friend_verified_message(
+    store: MiningStore, inviter_id: int, bonus_paid: bool
+) -> str:
+    """رسالة للداعي عند توثيق صديقه، مع تفاصيل حساب الداعي كاملة.
+
+    تُبنى بعد تطبيق التوثيق حتى تعكس الأرقام النهائية: المستوى،
+    مكافأة التعدين، الرصيد، الإحالات الموثقة، ولفّات العجلة.
+    """
+    inviter = store.get_user(inviter_id)
+    tier_name, tier_icon = store.tier_for_level(inviter.level)
+    stats = store.referral_stats(inviter_id)
+    if bonus_paid:
+        bonus_line = (
+            f"🎡 مكافأة الإحالة: +{store.referral_wheel_spins} "
+            "لفّة عجلة حظ إضافية"
+        )
+    else:
+        bonus_line = (
+            "🎡 مكافأة الإحالة مجمّدة مؤقتًا لمراجعة الإدارة "
+            "بسبب اشتباه بإحالات وهمية"
+        )
+    return (
+        "🎉 صديقك قام بتوثيق حسابه!\n\n"
+        "تفاصيل حسابك:\n"
+        f"📈 المستوى: {inviter.level} من {store.max_level} "
+        f"({tier_icon} {tier_name})\n"
+        f"⛏️ مكافأة التعدين: "
+        f"{format_amount(store.reward_for_level(inviter.level))} NIC "
+        "كل 24 ساعة\n"
+        f"💰 الرصيد: {format_amount(inviter.balance)} NIC\n"
+        f"👥 الإحالات الموثقة: {stats['verified_referrals']}\n"
+        f"🎡 لفّات العجلة الإضافية: {inviter.wheel_spins}\n"
+        f"{bonus_line}"
+    )

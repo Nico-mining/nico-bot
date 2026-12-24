@@ -39,9 +39,11 @@ except ImportError:  # pragma: no cover
     pass
 
 from mining import (
+    BOT_COMMANDS,
     MiningStore,
     format_amount,
-    format_duration,
+    format_duration_en,
+    friend_verified_message,
     normalize_ton_address,
     normalize_ton_hash,
 )
@@ -283,6 +285,33 @@ def register_telegram_webhook(
     return ok
 
 
+def register_telegram_commands(bot_token: str, api_call=None) -> bool:
+    """يسجّل قائمة أوامر البوت الإنجليزية عند تيليجرام (زر «/»).
+
+    الفشل يُسجَّل فقط ولا يكسر تشغيل الخادم، مثل تسجيل الـwebhook.
+    """
+    if not bot_token:
+        return False
+    payload = {
+        "commands": [
+            {"command": command, "description": description}
+            for command, description in BOT_COMMANDS
+        ]
+    }
+    call = api_call or (lambda method, data: telegram_api_call(bot_token, method, data))
+    try:
+        result = call("setMyCommands", payload)
+    except Exception as exc:  # لا نكسر بدء الخادم أبدًا
+        logger.warning("setMyCommands failed: %s", exc)
+        return False
+    ok = bool(result and result.get("ok"))
+    if ok:
+        logger.info("Telegram bot commands registered")
+    else:
+        logger.warning("setMyCommands not confirmed: %s", result)
+    return ok
+
+
 # ---------- التحقق التلقائي من دفعات TON على الشبكة ----------
 # محفظة استلام التوثيق العامة (عنوان عام، ليس سرًا)؛ تُتجاوز بمتغير
 # البيئة OWNER_TON_WALLET في Render عند تغيير المحفظة.
@@ -520,6 +549,7 @@ def create_app(
     telegram_sender=None,
     ton_fetcher=None,
     owner_wallet: str | None = None,
+    register_commands: bool = False,
 ) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
@@ -1093,6 +1123,9 @@ def create_app(
         ok, code, payment_id = store.auto_verify_wallet(
             uid, payment["source"], payment["message_hash"]
         )
+        if ok:
+            # إشعار الداعي فور توثيق صديقه، مع تفاصيل حساب الداعي.
+            notify_referrer_friend_verified(uid)
         return result_response(ok, code, uid, payment_id=payment_id)
 
     # ---------- أوامر البوت النصية عبر Telegram Webhook ----------
@@ -1103,7 +1136,7 @@ def create_app(
         text: str,
         with_app_button: bool = False,
         with_contact_button: bool = False,
-        app_button_text: str = "⛏️ افتح NICO Mining",
+        app_button_text: str = "⛏️ Open NICO Mining",
     ):
         payload: dict = {"chat_id": chat_id, "text": text}
         keyboard = []
@@ -1114,7 +1147,7 @@ def create_app(
             }])
         if with_contact_button:
             keyboard.append([{
-                "text": "💬 تواصل مع الإدارة",
+                "text": "💬 Contact Support",
                 "url": ADMIN_CONTACT_URL,
             }])
         if keyboard:
@@ -1123,6 +1156,25 @@ def create_app(
             app.config["TELEGRAM_SENDER"]("sendMessage", payload)
         except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
             logger.warning("sendMessage failed: %s", exc)
+
+    def notify_referrer_friend_verified(friend_id: int):
+        """يرسل للداعي رسالة توثيق صديقه مع تفاصيل حساب الداعي.
+
+        فشل الإرسال (مثلًا الداعي لم يفتح البوت بعد) لا يكسر التوثيق.
+        """
+        try:
+            friend = store.get_user(friend_id)
+            if not friend.referred_by:
+                return
+            send_telegram(
+                friend.referred_by,
+                friend_verified_message(
+                    store, friend.referred_by, friend.referral_bonus_paid
+                ),
+                with_app_button=True,
+            )
+        except Exception as exc:
+            logger.warning("friend verified notification failed: %s", exc)
 
     def handle_business_connection(connection: dict):
         """يحفظ حالة ربط حساب محمد الخاص عبر Telegram Business."""
@@ -1289,12 +1341,13 @@ def create_app(
         if state.is_banned:
             send_telegram(
                 chat_id,
-                ERROR_MESSAGES["banned"],
+                "Your account has been banned. If you believe this is "
+                "a mistake, contact support.",
                 with_contact_button=True,
             )
             return jsonify(ok=True, code="banned")
 
-        tier_name, tier_icon = store.tier_for_level(state.level)
+        tier_name, tier_icon = store.tier_for_level_en(state.level)
         if command == "/start":
             name = str(sender.get("first_name") or "").strip()
             greeting = f"Welcome {name} 👋\n\n" if name else "Welcome 👋\n\n"
@@ -1312,62 +1365,193 @@ def create_app(
                 app_button_text="⛏️ Open NICO Mining",
             )
         elif command == "/balance":
+            stats = store.referral_stats(user_id)
             send_telegram(
                 chat_id,
-                f"💰 رصيدك: {format_amount(state.balance)} NIC\n"
-                f"📈 المستوى: {state.level} من {store.max_level} "
+                f"💰 Your balance: {format_amount(state.balance)} NIC\n"
+                f"📈 Level: {state.level} of {store.max_level} "
                 f"({tier_icon} {tier_name})\n"
-                f"✅ التوثيق: {'موثّق' if state.verified else 'غير موثّق'}\n"
-                f"👥 الأصدقاء المدعوون: {store.referral_count(user_id)}\n"
-                f"🎡 دورات عجلة إضافية: {state.wheel_spins}",
+                f"⛏️ Mining reward: "
+                f"{format_amount(store.reward_for_level(state.level))} NIC "
+                "every 24 hours\n"
+                f"✅ Verification: "
+                f"{'Verified' if state.verified else 'Not verified'}\n"
+                f"👥 Invited friends: {store.referral_count(user_id)}\n"
+                f"✅ Verified referrals: {stats['verified_referrals']}\n"
+                f"🎡 Extra wheel spins: {state.wheel_spins}",
                 with_app_button=True,
             )
         elif command == "/mine":
-            left = store.seconds_left(state)
-            if left is None:
+            ok, code, state = store.start_session(user_id)
+            if ok:
                 reply_text = (
-                    "ما في جلسة تعدين شغّالة حاليًا.\n"
-                    f"مكافأة مستواك ({state.level}): "
-                    f"{format_amount(store.reward_for_level(state.level))} NIC "
-                    "كل 24 ساعة.\nافتح التطبيق واضغط «بدء التعدين»."
+                    "⛏️ Mining started!\n"
+                    f"Come back in 24 hours to claim "
+                    f"{format_amount(state.session_reward or 0)} NIC."
                 )
-            elif left == 0:
+            elif code == "claim_first":
                 reply_text = (
-                    "🎁 جلستك خلصت! مكافأتك "
+                    "🎁 Your mining session is finished! Your reward of "
                     f"{format_amount(state.session_reward or 0)} NIC "
-                    "جاهزة للاستلام من التطبيق."
+                    "is ready to claim in the app."
                 )
             else:
+                left = store.seconds_left(state) or 0
                 reply_text = (
-                    "⛏️ التعدين شغّال.\n"
-                    f"باقي: {format_duration(left)}\n"
-                    f"المكافأة عند الاستلام: "
+                    "⛏️ Mining is already running.\n"
+                    f"Time left: {format_duration_en(left)}\n"
+                    f"Reward when you claim: "
                     f"{format_amount(state.session_reward or 0)} NIC"
                 )
             send_telegram(chat_id, reply_text, with_app_button=True)
+        elif command == "/wheel":
+            ok, code, prize, state = store.spin_wheel(user_id)
+            if ok:
+                reply_text = (
+                    f"🎡 Congratulations! You won "
+                    f"{format_amount(prize)} NIC from the wheel.\n"
+                    f"💰 Your balance: {format_amount(state.balance)} NIC\n"
+                    f"🎡 Extra spins left: {state.wheel_spins}"
+                )
+            else:
+                left = store.wheel_cooldown_seconds
+                if state.last_wheel_at:
+                    left = max(
+                        0,
+                        store.wheel_cooldown_seconds
+                        - (time.time() - state.last_wheel_at),
+                    )
+                reply_text = (
+                    "🎡 You already used your daily spin and have no "
+                    "extra spins left.\n"
+                    f"Next daily spin in: {format_duration_en(left)}\n"
+                    f"Invite a friend who verifies their wallet to get "
+                    f"{store.referral_wheel_spins} extra spins."
+                )
+            send_telegram(chat_id, reply_text, with_app_button=True)
+        elif command == "/tasks":
+            lines = ["📋 Daily tasks:"]
+            items = store.list_tasks(user_id)
+            if not items:
+                lines.append("No additional tasks right now.")
+            for item in items:
+                title = (
+                    "Join the Channel"
+                    if item["title"] == "انضم إلى القناة"
+                    else item["title"]
+                )
+                mark = "✅" if item["done"] else "⬜"
+                lines.append(
+                    f"{mark} {title} — {format_amount(item['reward'])} NIC"
+                    + (f"\n{item['url']}" if item["url"] else "")
+                )
+            lines.append(
+                f"\n📺 Ads: +{format_amount(store.ad_reward)} NIC per ad. "
+                f"Every {store.ad_spin_every} ads gives you 1 extra "
+                "wheel spin.\n"
+                f"Watched today: {store.ads_watched_today(user_id)} ads\n"
+                f"🎡 Extra wheel spins: {state.wheel_spins}"
+            )
+            send_telegram(chat_id, "\n".join(lines), with_app_button=True)
         elif command == "/invite":
             link = f"{app.config['MINI_APP_URL']}?startapp=ref_{user_id}"
             send_telegram(
                 chat_id,
-                "👥 رابط دعوتك الشخصي:\n"
+                "👥 Your invite link:\n"
                 f"{link}\n\n"
-                f"بتحصل على {store.referral_wheel_spins} دورة عجلة حظ "
-                "إضافية عن كل صديق بيوثّق محفظته. الإحالات مفتوحة بلا حد.",
+                f"You get {store.referral_wheel_spins} extra wheel spins "
+                "for every friend who verifies their wallet. "
+                "Referrals are unlimited.\n"
+                "🛡️ Fake or unverified referrals do not earn rewards.",
             )
+        elif command == "/withdraw":
+            if not args:
+                wallet_line = (
+                    f"Receiving wallet: {state.verified_wallet}\n"
+                    if state.verified else
+                    "Withdrawals are for verified users only. "
+                    "Verify your wallet first in the app.\n"
+                )
+                send_telegram(
+                    chat_id,
+                    "💸 Withdraw earnings\n"
+                    f"💰 Your balance: {format_amount(state.balance)} NIC\n"
+                    f"Minimum withdrawal: "
+                    f"{format_amount(store.min_withdrawal)} NIC\n"
+                    "Withdrawals open at the end of Season 1, "
+                    "on January 15, 2027.\n"
+                    f"{wallet_line}\n"
+                    "To request a withdrawal, send:\n"
+                    "/withdraw <amount>\n"
+                    "Example: /withdraw 30",
+                    with_app_button=True,
+                )
+            else:
+                try:
+                    amount = float(args[0])
+                except ValueError:
+                    amount = 0
+                if amount <= 0:
+                    send_telegram(
+                        chat_id,
+                        "Usage: /withdraw <amount>\nExample: /withdraw 30",
+                        with_app_button=True,
+                    )
+                else:
+                    ok, code, withdrawal_id, state = (
+                        store.request_withdrawal(user_id, amount)
+                    )
+                    messages = {
+                        "pending": (
+                            f"📩 Withdrawal request #{withdrawal_id} sent "
+                            f"for {format_amount(amount)} NIC.\n"
+                            f"💰 Your balance: "
+                            f"{format_amount(state.balance)} NIC\n"
+                            "It will be reviewed by the team. If rejected, "
+                            "the amount returns to your balance."
+                        ),
+                        "not_verified": (
+                            "Withdrawals are for verified users only. "
+                            "Verify your wallet first in the app."
+                        ),
+                        "below_minimum": (
+                            "Minimum withdrawal is "
+                            f"{format_amount(store.min_withdrawal)} NIC."
+                        ),
+                        "insufficient_balance": (
+                            "Your balance is not enough. "
+                            f"Your balance: {format_amount(state.balance)} NIC"
+                        ),
+                        "withdrawal_frozen": (
+                            "Your withdrawals are temporarily frozen for "
+                            "review due to suspected fake referrals. "
+                            "Contact support."
+                        ),
+                        "banned": "Your account has been banned.",
+                    }
+                    send_telegram(
+                        chat_id,
+                        messages.get(code, code),
+                        with_app_button=True,
+                        with_contact_button=(code == "withdrawal_frozen"),
+                    )
         elif command == "/help":
             send_telegram(
                 chat_id,
-                "الأوامر:\n"
-                "/start البداية — /balance الرصيد\n"
-                "/mine حالة التعدين — /invite رابط الدعوة\n\n"
-                "بقية الشغل (التعدين والمهام والعجلة والسحب) داخل التطبيق.",
+                "Commands:\n"
+                + "\n".join(
+                    f"/{command_name} — {description}"
+                    for command_name, description in BOT_COMMANDS
+                ),
                 with_app_button=True,
             )
         else:
             send_telegram(
                 chat_id,
-                "افتح تطبيق NICO Mining من الزر تحت لتعدّن وتشوف رصيدك "
-                "ومهامك.\nالأوامر المتاحة: /start /balance /mine /invite",
+                "Open the NICO Mining app with the button below to mine, "
+                "check your balance, and complete tasks.\n"
+                "Available commands: "
+                + " ".join(f"/{name}" for name, _ in BOT_COMMANDS),
                 with_app_button=True,
             )
         return jsonify(ok=True, code="ok")
@@ -1380,20 +1564,28 @@ def create_app(
     def server_error(_e):
         return error("server_error", 500)
 
-    # تسجيل الـwebhook عند بدء الخادم إذا ضُبط PUBLIC_URL (رابط Render).
+    # تسجيل الـwebhook عند بدء الخادم إذا ضُبط PUBLIC_URL (رابط Render)،
+    # وقائمة الأوامر معه أو عند طلبها صراحة في تطبيق الإنتاج.
     # الفشل يُسجَّل فقط ولا يكسر التشغيل.
-    if app.config["PUBLIC_URL"] and app.config["BOT_TOKEN"]:
-        register_telegram_webhook(
+    if app.config["BOT_TOKEN"] and (
+        app.config["PUBLIC_URL"] or register_commands
+    ):
+        if app.config["PUBLIC_URL"]:
+            register_telegram_webhook(
+                app.config["BOT_TOKEN"],
+                app.config["PUBLIC_URL"],
+                secret=app.config["TELEGRAM_WEBHOOK_SECRET"],
+                api_call=app.config["TELEGRAM_SENDER"],
+            )
+        register_telegram_commands(
             app.config["BOT_TOKEN"],
-            app.config["PUBLIC_URL"],
-            secret=app.config["TELEGRAM_WEBHOOK_SECRET"],
             api_call=app.config["TELEGRAM_SENDER"],
         )
 
     return app
 
 
-app = create_app()
+app = create_app(register_commands=True)
 
 if __name__ == "__main__":
     if not app.config["BOT_TOKEN"]:
