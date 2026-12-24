@@ -152,9 +152,10 @@ async def notify_admins_new_user(
 ) -> None:
     """Alert every admin in the bot chat about a brand-new user.
 
-    Called only when this /start created the account (never for
-    returning users, and never when the new user is an admin).
-    A send failure never breaks the welcome message.
+    Called only by the entry path that claimed the alert in the
+    database (first actual entry, any command), so it fires
+    exactly once and never when the new user is an admin.
+    A send failure never breaks the entry response.
     """
     if user.id in ADMIN_IDS:
         return
@@ -174,6 +175,45 @@ async def notify_admins_new_user(
             logger.warning("new user notification failed: %s", exc)
 
 
+async def entry_alert(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """معالج يسبق كل الأوامر (group=-1): تنبيه أول دخول فعلي.
+
+    أي رسالة أولى دخول، لا /start وحده، وحتى لو سُجّل الحساب
+    قبلها من التطبيق المصغّر. المطالبة ذرية في قاعدة البيانات
+    فلا يتكرر التنبيه، وإحالة /start تُحفظ هنا قبل أن ينشئ
+    معالج start الحساب دونها. فشل التنبيه لا يكسر الأمر نفسه.
+    """
+    user = update.effective_user
+    message = update.message
+    if user is None or message is None or user.is_bot:
+        return
+    referred_by = None
+    parts = (message.text or "").split()
+    if (
+        len(parts) > 1
+        and parts[0].lower().split("@")[0] == "/start"
+        and parts[1].startswith("ref_")
+    ):
+        try:
+            referred_by = int(parts[1][4:])
+        except ValueError:
+            referred_by = None
+    try:
+        _state, _created, should_alert = store.ensure_user_with_alert_claim(
+            user.id,
+            referred_by=referred_by,
+            username=user.username,
+            first_name=user.first_name,
+        )
+    except Exception as exc:
+        logger.warning("new user entry claim failed: %s", exc)
+        return
+    if should_alert:
+        await notify_admins_new_user(context, user)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     referred_by = None
@@ -182,7 +222,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             referred_by = int(context.args[0][4:])
         except ValueError:
             referred_by = None
-    state, created = store.ensure_user_with_created(
+    state = store.ensure_user(
         user.id,
         referred_by=referred_by,
         username=user.username,
@@ -204,10 +244,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "or join our channel for updates.",
         reply_markup=START_KEYBOARD,
     )
-    if created:
-        # مستخدم جديد فعلًا بهذا الـ/start: نبّه الإدارة مرة واحدة
-        # في محادثة البوت (لا للعائدين ولا للإدارة نفسها).
-        await notify_admins_new_user(context, user)
+    # تنبيه الدخول تولّاه entry_alert قبل هذا المعالج.
 
 
 async def mine(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -819,6 +856,9 @@ def main() -> None:
         .post_init(set_bot_commands)
         .build()
     )
+
+    # تنبيه أول دخول قبل أي أمر، دون أن يمنع تنفيذ الأمر نفسه.
+    app.add_handler(MessageHandler(filters.ALL, entry_alert), group=-1)
 
     commands = {
         "start": start, "mine": mine, "claim": claim, "balance": balance,

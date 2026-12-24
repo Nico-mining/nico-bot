@@ -69,6 +69,12 @@ BOT_COMMANDS = (
     ("withdraw", "Withdraw earnings"),
 )
 
+# عند إضافة عمود تنبيه الدخول لقاعدة قديمة: من سجّل قبل أكثر من
+# يوم يُعدّ تنبيهه منجزًا حتى لا تغرق الإدارة بتنبيهات قديمة،
+# ومن سجّل خلال آخر يوم يبقى تنبيهه معلّقًا ليصل عند دخوله التالي
+# (يغطي من فاته التنبيه لأن تسجيله سبق /start أو تأخر نشر الخادم).
+NEW_USER_ALERT_BACKFILL_GRACE_SECONDS = 24 * 3600
+
 
 def normalize_database_url(url: str) -> str:
     """تطبيع رابط Postgres: مخطط postgresql:// وSSL إجباري لـ Neon."""
@@ -238,6 +244,7 @@ class UserState:
     first_name: str | None = None
     username: str | None = None
     created_at: float | None = None
+    new_user_alerted_at: float | None = None
 
     @property
     def verified(self) -> bool:
@@ -377,7 +384,8 @@ class MiningStore:
                 verified_at {real},
                 username TEXT,
                 first_name TEXT,
-                created_at {real} NOT NULL
+                created_at {real} NOT NULL,
+                new_user_alerted_at {real}
             )""",
             f"""
             CREATE TABLE IF NOT EXISTS payments (
@@ -466,12 +474,23 @@ class MiningStore:
                 "verified_at": real,
                 "username": "TEXT",
                 "first_name": "TEXT",
+                "new_user_alerted_at": real,
             }
             for col, definition in new_columns.items():
                 if col not in cols:
                     conn.execute(
                         f"ALTER TABLE users ADD COLUMN {col} {definition}"
                     )
+            if "new_user_alerted_at" not in cols:
+                # قاعدة سبقت عمود التنبيه: المستخدمون القدامى لا
+                # يُنبَّه عنهم بأثر رجعي، والمسجلون حديثًا يبقى
+                # تنبيههم معلّقًا ليصل عند أول دخول تالٍ.
+                conn.execute(
+                    "UPDATE users SET new_user_alerted_at = created_at"
+                    " WHERE new_user_alerted_at IS NULL"
+                    " AND created_at < ?",
+                    (time.time() - NEW_USER_ALERT_BACKFILL_GRACE_SECONDS,),
+                )
 
     # ---------- Telegram Business auto-reply ----------
 
@@ -760,12 +779,60 @@ class MiningStore:
         """مثل ensure_user مع إرجاع هل أُنشئ الحساب الآن فعلًا.
 
         فحص الوجود والإنشاء داخل نفس المعاملة المسلسلة، فلا يظهر
-        مستخدم «جديدًا» مرتين عند وصول طلبين متزامنين؛ يُستخدم ذلك
-        لتنبيه الإدارة مرة واحدة عند أول /start فقط.
+        مستخدم «جديدًا» مرتين عند وصول طلبين متزامنين. لا يطالب
+        بتنبيه الإدارة؛ لذلك مسارات الدخول الفعلية تستخدم
+        ensure_user_with_alert_claim حتى لا يضيع التنبيه إن سبق
+        التسجيلُ /start (فتح التطبيق المصغّر أو أمر آخر أولًا).
         """
+        state, created, _should_alert = self._ensure_user(
+            telegram_id,
+            referred_by=referred_by,
+            now=now,
+            username=username,
+            first_name=first_name,
+            claim_alert=False,
+        )
+        return state, created
+
+    def ensure_user_with_alert_claim(
+        self,
+        telegram_id: int,
+        referred_by: int | None = None,
+        now: float | None = None,
+        username: str | None = None,
+        first_name: str | None = None,
+    ) -> tuple[UserState, bool, bool]:
+        """تسجيل/جلب مستخدم عند دخول فعلي مع مطالبة تنبيه الإدارة.
+
+        ترجع (الحالة، هل أُنشئ الآن، هل يجب إرسال تنبيه الدخول).
+        المطالبة ذرية داخل نفس المعاملة المسلسلة: أول دخول فعلي
+        من أي مسار (/start، أي أمر، أو التطبيق المصغّر) يطالب
+        بالتنبيه مرة واحدة فقط، حتى لو كان الحساب قد سُجّل قبلها
+        بمسار داخلي لم يُرسل تنبيهًا. من طُولب بتنبيهه سابقًا أو
+        عُلّم منجزًا عند الترحيل لا يطالب به مجددًا.
+        """
+        return self._ensure_user(
+            telegram_id,
+            referred_by=referred_by,
+            now=now,
+            username=username,
+            first_name=first_name,
+            claim_alert=True,
+        )
+
+    def _ensure_user(
+        self,
+        telegram_id: int,
+        referred_by: int | None = None,
+        now: float | None = None,
+        username: str | None = None,
+        first_name: str | None = None,
+        claim_alert: bool = False,
+    ) -> tuple[UserState, bool, bool]:
         now = time.time() if now is None else now
         if referred_by == telegram_id:
             referred_by = None
+        should_alert = False
         with self._tx() as conn:
             if referred_by is not None:
                 exists = conn.execute(
@@ -793,7 +860,15 @@ class MiningStore:
                     " WHERE telegram_id = ?",
                     (username, first_name, telegram_id),
                 )
-        return self.get_user(telegram_id), already is None
+            if claim_alert:
+                cursor = conn.execute(
+                    "UPDATE users SET new_user_alerted_at = ?"
+                    " WHERE telegram_id = ?"
+                    " AND new_user_alerted_at IS NULL",
+                    (now, telegram_id),
+                )
+                should_alert = cursor.rowcount == 1
+        return self.get_user(telegram_id), already is None, should_alert
 
     @staticmethod
     def _state(row) -> UserState:
@@ -818,6 +893,10 @@ class MiningStore:
             first_name=row["first_name"] if "first_name" in row.keys() else None,
             username=row["username"] if "username" in row.keys() else None,
             created_at=row["created_at"] if "created_at" in row.keys() else None,
+            new_user_alerted_at=(
+                row["new_user_alerted_at"]
+                if "new_user_alerted_at" in row.keys() else None
+            ),
         )
 
     @staticmethod

@@ -772,11 +772,25 @@ def create_app(
                 referred_by = int(start_param[4:])
             except ValueError:
                 referred_by = None
-        state = store.ensure_user(
+        # فتح التطبيق المصغّر دخول فعلي: طالب بتنبيه الإدارة هنا
+        # حتى لا يضيع إن سجّل المستخدم من التطبيق قبل أي /start.
+        state, _created, should_alert = store.ensure_user_with_alert_claim(
             user["id"], referred_by=referred_by,
             username=(str(user["username"]) if user.get("username") else None),
             first_name=(str(user["first_name"]) if user.get("first_name") else None),
         )
+        if should_alert:
+            full_name = " ".join(
+                str(user.get(field) or "").strip()
+                for field in ("first_name", "last_name")
+            ).strip()
+            # notify_admins_new_user معرّفة لاحقًا في نفس النطاق
+            # وتُستدعى عند الطلب فقط، فالربط المتأخر سليم.
+            notify_admins_new_user(
+                user["id"],
+                full_name or None,
+                str(user["username"]) if user.get("username") else None,
+            )
         state = unban_admin_if_needed(user["id"], state)
         g.telegram_user = user
         g.is_banned = state.is_banned
@@ -1198,9 +1212,11 @@ def create_app(
     ):
         """Alert every admin in the bot chat about a brand-new user.
 
-        Sent only for a user created by this very /start (never for
-        returning users, and never when the new user is an admin).
-        A send failure never breaks the welcome message.
+        Called only by the entry path that claimed the alert in the
+        database (first actual entry via /start, any other command,
+        or the Mini App), so it fires exactly once and never when
+        the new user is an admin. A send failure never breaks the
+        entry response.
         """
         if user_id in app.config["ADMIN_IDS"]:
             return
@@ -1364,7 +1380,10 @@ def create_app(
                 referred_by = int(args[0][4:])
             except ValueError:
                 referred_by = None
-        state, created = store.ensure_user_with_created(
+        # أي رسالة أولى دخول فعلي، لا /start وحده: طالب بتنبيه
+        # الإدارة ذريًا هنا وأرسله فورًا، حتى لو كان الحساب
+        # مسجلًا من التطبيق المصغّر قبل هذه الرسالة.
+        state, _created, should_alert = store.ensure_user_with_alert_claim(
             user_id,
             referred_by=referred_by,
             username=(str(sender["username"]) if sender.get("username") else None),
@@ -1373,6 +1392,21 @@ def create_app(
             ),
         )
         state = unban_admin_if_needed(user_id, state)
+
+        def maybe_notify_new_user():
+            if not should_alert:
+                return
+            full_name = " ".join(
+                str(sender.get(field) or "").strip()
+                for field in ("first_name", "last_name")
+            ).strip()
+            notify_admins_new_user(
+                user_id,
+                full_name or None,
+                str(sender["username"]) if sender.get("username") else None,
+            )
+
+        maybe_notify_new_user()
 
         if state.is_banned:
             send_telegram(
@@ -1402,22 +1436,6 @@ def create_app(
                 with_channel_button=True,
                 app_button_text="⛏️ Open NICO Mining",
             )
-            if created:
-                # مستخدم جديد فعلًا بهذا الـ/start: نبّه الإدارة مرة
-                # واحدة في محادثة البوت (لا للعائدين ولا للإدارة).
-                full_name = " ".join(
-                    str(sender.get(field) or "").strip()
-                    for field in ("first_name", "last_name")
-                ).strip()
-                notify_admins_new_user(
-                    user_id,
-                    full_name or None,
-                    (
-                        str(sender["username"])
-                        if sender.get("username")
-                        else None
-                    ),
-                )
         elif command == "/balance":
             stats = store.referral_stats(user_id)
             send_telegram(
