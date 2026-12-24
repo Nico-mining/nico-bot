@@ -1355,6 +1355,69 @@ class MiningStore:
             self._apply_verification(conn, row, wallet, now)
             return True, "verified", int(cur.lastrowid)
 
+    def payment_key_used(self, payment_key: str) -> bool:
+        """هل هاش رسالة TON مستخدم أصلًا لأي دفعة (توثيق/مستوى)؟"""
+        key = normalize_ton_hash(payment_key)
+        if not key:
+            return False
+        with self._connect() as conn:
+            rows = conn.execute("SELECT tx_hash FROM payments").fetchall()
+        return any(
+            (normalize_ton_hash(r["tx_hash"]) or r["tx_hash"]) == key
+            for r in rows
+        )
+
+    def auto_upgrade_with_ton(
+        self, telegram_id: int, payment_key: str, expected_level: int,
+        now: float | None = None,
+    ) -> tuple[bool, str, int | None]:
+        """ترقية مستوى بدفعة TON تحقق الخادم منها على الشبكة، ذريًا.
+
+        للمستخدم الموثّق فقط، وبشرط أن يكون مستواه الحالي هو نفسه
+        expected_level الذي دُفع عنه (حتى لا تُحتسب دفعة مستوى قديم
+        لترقية أغلى). payment_key هاش رسالة TON الموحد؛ تُرفض إعادة
+        استخدامه لأي غرض (توثيق أو مستوى) مهما كانت صيغة الهاش.
+        """
+        now = time.time() if now is None else now
+        payment_key = normalize_ton_hash(payment_key) or payment_key.strip()
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if self._row_banned(row):
+                return False, "banned", None
+            if not row["verified_wallet"]:
+                return False, "not_verified", None
+            if row["level"] >= self.max_level:
+                return False, "max_level", None
+            if row["level"] != expected_level:
+                return False, "level_changed", None
+            price = self.price_for_next_level(row["level"])
+            existing = conn.execute("SELECT tx_hash FROM payments").fetchall()
+            if any(
+                (normalize_ton_hash(r["tx_hash"]) or r["tx_hash"]) == payment_key
+                for r in existing
+            ):
+                return False, "tx_used", None
+            try:
+                cur = conn.execute(
+                    "INSERT INTO payments"
+                    " (telegram_id, purpose, amount_ton, wallet, tx_hash,"
+                    "  status, created_at, decided_at)"
+                    " VALUES (?, 'level', ?, ?, ?, 'approved', ?, ?)",
+                    (telegram_id, price, row["verified_wallet"],
+                     payment_key, now, now),
+                )
+            except INTEGRITY_ERRORS:
+                conn.rollback()
+                return False, "tx_used", None
+            conn.execute(
+                "UPDATE users SET level = level + 1 WHERE telegram_id = ?",
+                (telegram_id,),
+            )
+            return True, "upgraded", int(cur.lastrowid)
+
     def submit_verification(
         self, telegram_id: int, wallet: str, tx_hash: str,
         now: float | None = None,

@@ -138,6 +138,9 @@ ERROR_MESSAGES = {
     "invalid_tx_hash": "رقم المعاملة غير صالح، انسخه كاملًا أو اتركه فارغًا إذا كتبت التعليق.",
     "tx_not_found": "ما لقينا دفعة التوثيق بعد. تأكد أنك أرسلت 0.06 TON لمحفظة الاستلام وكتبت التعليق، وانتظر دقيقة ثم حاول مجددًا.",
     "tx_mismatch": "لقينا معاملة لكنها لا تطابق شروط التوثيق (المبلغ أو التعليق أو المحفظة). راجع البيانات وحاول مجددًا.",
+    "level_tx_not_found": "ما لقينا دفعة المستوى بعد. تأكد أنك أرسلت المبلغ كاملًا من محفظتك الموثّقة لمحفظة الاستلام وكتبت التعليق، وانتظر دقيقة ثم حاول مجددًا.",
+    "level_tx_mismatch": "لقينا معاملة لكنها لا تطابق شروط شراء المستوى (المبلغ أو التعليق أو المحفظة). راجع البيانات وحاول مجددًا.",
+    "level_changed": "تغيّر مستواك منذ الدفع، تواصل مع الإدارة لمراجعة دفعتك.",
     "ton_api_error": "خدمة التحقق من شبكة TON غير متاحة حاليًا، حاول بعد قليل.",
     "not_found": "الصفحة غير موجودة.",
     "server_error": "حدث خطأ في الخادم، حاول بعد قليل.",
@@ -307,9 +310,19 @@ def verification_memo(telegram_id: int) -> str:
     return f"NIC-{telegram_id}"
 
 
+def level_memo(telegram_id: int, level: int) -> str:
+    """تعليق دفعة شراء المستوى: يربط الدفعة بالحساب والمستوى المدفوع عنه."""
+    return f"NIC-LVL-{telegram_id}-{level}"
+
+
 def _memo_telegram_id(comment: str) -> int | None:
     m = re.search(r"\bNIC-(\d+)\b", comment or "", re.IGNORECASE)
     return int(m.group(1)) if m else None
+
+
+def _memo_level(comment: str) -> tuple[int, int] | None:
+    m = re.search(r"\bNIC-LVL-(\d+)-(\d+)\b", comment or "", re.IGNORECASE)
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def _message_comment(msg: dict) -> str:
@@ -386,14 +399,16 @@ def _scan_transactions(fetcher, address: str, max_pages: int):
             return
 
 
-def find_verification_payment(
+def find_ton_payment(
     *, telegram_id: int, user_wallet: str, owner_wallet: str,
     amount_ton: float, tx_hash: str = "", fetcher=None, now: float | None = None,
+    level: int | None = None,
 ) -> dict:
-    """يجد دفعة توثيق صالحة على الشبكة أو يرفع TonVerifyError.
+    """يجد دفعة TON صالحة على الشبكة أو يرفع TonVerifyError.
 
     الشروط كلها: من محفظة المستخدم إلى محفظة الاستلام، بمبلغ لا يقل
-    عن المطلوب، وحديثة، وإما تعليقها NIC-<telegram_id> أو هاشها
+    عن المطلوب، وحديثة، وإما تعليقها يطابق الغرض (NIC-<telegram_id>
+    للتوثيق، أو NIC-LVL-<telegram_id>-<level> لشراء المستوى) أو هاشها
     (معاملة أو رسالة، بأي صيغة) يطابق ما قدمه المستخدم. عند تقديم
     هاش معاملة المرسل تُفحص أيضًا معاملات محفظة المستخدم الصادرة،
     لأن هاش معاملة المرسل يختلف عن هاش معاملة المستلم.
@@ -416,16 +431,28 @@ def find_verification_payment(
         nonlocal saw_mismatch
         if payment["destination"] != owner_raw or payment["source"] != user_raw:
             return None
-        memo_id = _memo_telegram_id(payment["comment"])
+        if level is None:
+            memo_id = _memo_telegram_id(payment["comment"])
+            memo_match = memo_id == telegram_id
+            memo_other = memo_id is not None and memo_id != telegram_id
+            memo_wrong_level = False
+        else:
+            parsed = _memo_level(payment["comment"])
+            memo_match = parsed == (telegram_id, level)
+            memo_other = parsed is not None and parsed[0] != telegram_id
+            memo_wrong_level = (
+                parsed is not None and parsed[0] == telegram_id
+                and parsed[1] != level
+            )
         hash_match = bool(wanted_hash) and wanted_hash in (
             payment["message_hash"], payment["tx_hash"])
-        if memo_id is not None and memo_id != telegram_id:
-            if hash_match:
+        if memo_other or memo_wrong_level:
+            if hash_match or memo_wrong_level:
                 saw_mismatch = True
             return None
         if wanted_hash and not hash_match:
             return None
-        if not wanted_hash and memo_id != telegram_id:
+        if not wanted_hash and not memo_match:
             return None
         if payment["value_nano"] < min_nano:
             saw_mismatch = True
@@ -450,7 +477,18 @@ def find_verification_payment(
                 payment = _payment_from_message(msg, tx)
                 if payment and (found := check(payment)):
                     return found
-    raise TonVerifyError("tx_mismatch" if saw_mismatch else "tx_not_found")
+    if level is None:
+        raise TonVerifyError("tx_mismatch" if saw_mismatch else "tx_not_found")
+    raise TonVerifyError(
+        "level_tx_mismatch" if saw_mismatch else "level_tx_not_found")
+
+
+def find_verification_payment(**kwargs) -> dict:
+    return find_ton_payment(**kwargs)
+
+
+def find_level_payment(*, level: int, **kwargs) -> dict:
+    return find_ton_payment(level=level, **kwargs)
 
 
 def create_app(
@@ -619,6 +657,10 @@ def create_app(
                 "min_withdrawal": store.min_withdrawal,
                 "owner_wallet": app.config["OWNER_TON_WALLET"],
                 "verification_memo": verification_memo(telegram_id),
+                "level_memo": (
+                    level_memo(telegram_id, s.level)
+                    if s.level < store.max_level else None
+                ),
             },
             "server_time": now,
         }
@@ -843,6 +885,48 @@ def create_app(
         cost = store.coin_price_for_next_level(before.level)
         ok, code, _ = store.upgrade_with_coins(uid)
         return result_response(ok, code, uid, cost=cost if ok else None)
+
+    @app.post("/api/upgrade-ton")
+    def api_upgrade_ton():
+        """شراء مستوى بـTON تلقائيًا: تحقق من الدفعة على الشبكة ثم ترقية فورية.
+
+        للموثّقين فقط؛ السعر = المستوى الحالي TON (1 حتى 99) ويُدفع
+        من المحفظة الموثّقة إلى محفظة الاستلام نفسها، بتعليق
+        NIC-LVL-<telegram_id>-<level> أو بهاش المعاملة في الجسم.
+        """
+        uid, err = auth_or_error()
+        if err is not None:
+            return err
+        tx_hash = str(body().get("tx_hash", "") or body().get("txHash", "") or "").strip()
+        state = store.ensure_user(uid)
+        if state.is_banned:
+            return error("banned")
+        if not state.verified:
+            return error("not_verified")
+        price = store.price_for_next_level(state.level)
+        if price is None:
+            return error("max_level")
+        if tx_hash and store.payment_key_used(tx_hash):
+            return error("tx_used")
+        try:
+            payment = find_level_payment(
+                telegram_id=uid,
+                level=state.level,
+                user_wallet=state.verified_wallet,
+                owner_wallet=app.config["OWNER_TON_WALLET"],
+                amount_ton=price,
+                tx_hash=tx_hash,
+                fetcher=app.config["TON_FETCHER"],
+            )
+        except TonVerifyError as exc:
+            return error(exc.code)
+        ok, code, payment_id = store.auto_upgrade_with_ton(
+            uid, payment["message_hash"], expected_level=state.level
+        )
+        return result_response(
+            ok, code, uid, payment_id=payment_id,
+            cost=price if ok else None,
+        )
 
     @app.post("/api/withdraw")
     def api_withdraw():

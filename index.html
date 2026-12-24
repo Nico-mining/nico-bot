@@ -527,6 +527,18 @@
             <button class="btn-up" id="btnUpgrade" type="button">فوري · <span class="num ltr" id="upNextPrice">1 TON</span></button>
           </div></div>
       </div>
+      <div class="verify-form" id="levelPayForm" hidden>
+        <div class="gate-note"><svg><use href="#i-bolt"/></svg><span>أرسل <b class="num ltr" id="levelPayAmount">1 TON</b> من محفظتك الموثّقة إلى عنوان الاستلام، واكتب التعليق كما هو، ثم اضغط إرسال الدفع. الترقية تلقائية فور تأكد الدفعة على الشبكة.</span></div>
+        <span class="verify-label">عنوان استلام دفع المستوى</span>
+        <div class="verify-copy-row"><span class="url" id="levelOwnerWallet">—</span><button class="btn-copy" id="btnCopyLevelWallet" type="button">نسخ</button></div>
+        <span class="verify-label">التعليق (المذكرة) مع الدفعة</span>
+        <div class="verify-copy-row"><span class="url" id="levelMemo">—</span><button class="btn-copy" id="btnCopyLevelMemo" type="button">نسخ</button></div>
+        <div class="field">
+          <label for="levelTxHash">رقم المعاملة (اختياري إذا كتبت التعليق)</label>
+          <input id="levelTxHash" type="text" autocomplete="off" spellcheck="false" placeholder="هاش المعاملة">
+        </div>
+        <button class="btn-wide" id="btnLevelPaySubmit" type="button"><svg><use href="#i-bolt"/></svg>إرسال دفع المستوى</button>
+      </div>
       <div class="up-row">
         <div class="up-ico gold"><svg><use href="#i-crown"/></svg></div>
         <div class="up-info">
@@ -1072,8 +1084,10 @@
       }
     }
     if(s.prices){
-      if(s.prices.owner_wallet) $("ownerWallet").textContent = s.prices.owner_wallet;
+      if(s.prices.owner_wallet){ $("ownerWallet").textContent = s.prices.owner_wallet; $("levelOwnerWallet").textContent = s.prices.owner_wallet; }
       if(s.prices.verification_memo) $("verifyMemo").textContent = s.prices.verification_memo;
+      if(s.prices.level_memo) $("levelMemo").textContent = s.prices.level_memo;
+      if(s.prices.upgrade_ton) $("levelPayAmount").textContent = fmtPrice(s.prices.upgrade_ton) + " TON";
     }
     $("verifyNote").textContent = "التوثيق تلقائي: أرسل 0.06 TON مع التعليق، ثم أدخل محفظتك واضغط إرسال التوثيق.";
     if(state.verified){
@@ -1308,8 +1322,19 @@
       });
   });
   $("btnUpgrade").addEventListener("click", function(){
-    if(API_BASE){ toast("الترقية بـ TON تتم حاليًا من البوت بأمر /buy_level بعد الدفع."); return; }
     if(state.level >= 100) return;
+    if(API_BASE){
+      if(!state.verified){
+        openModal("التوثيق مطلوب أولاً",
+          "الترقية الفورية بـ TON متاحة <b>للموثّقين فقط</b>. وثّق محفظتك بـ 0.06 TON من شاشة المحفظة أولاً.",
+          null, "الذهاب إلى المحفظة", function(){ showScreen("wallet"); });
+        return;
+      }
+      var form = $("levelPayForm");
+      form.hidden = !form.hidden;
+      if(!form.hidden) form.scrollIntoView({behavior:"smooth", block:"center"});
+      return;
+    }
     var price = priceFor(state.level), next = state.level + 1;
     if(!state.verified){
       openModal("التوثيق مطلوب أولاً",
@@ -1641,6 +1666,26 @@
   });
   $("btnCopyMemo").addEventListener("click", function(){
     copyText($("verifyMemo").textContent.trim(), "نُسخ التعليق.");
+  });
+  $("btnCopyLevelWallet").addEventListener("click", function(){
+    copyText($("levelOwnerWallet").textContent.trim(), "نُسخ عنوان الاستلام.");
+  });
+  $("btnCopyLevelMemo").addEventListener("click", function(){
+    copyText($("levelMemo").textContent.trim(), "نُسخ التعليق.");
+  });
+  $("btnLevelPaySubmit").addEventListener("click", function(){
+    var txHash = $("levelTxHash").value.trim();
+    var next = state.level + 1;
+    var btn = this;
+    btn.disabled = true; btn.textContent = "جارٍ التحقق من الدفعة…";
+    apiPost("/api/upgrade-ton", {tx_hash: txHash}, function(){
+      $("levelTxHash").value = "";
+      $("levelPayForm").hidden = true;
+      toast("تمت الترقية إلى المستوى " + next + "!");
+    }).then(function(){
+      btn.disabled = false;
+      btn.innerHTML = "إرسال دفع المستوى";
+    });
   });
   $("btnVerifySubmit").addEventListener("click", function(){
     var wallet = $("verifyWallet").value.trim();
