@@ -929,6 +929,20 @@ class MiningStore:
             "u.banned_at DESC, u.telegram_id DESC", None, now=now,
         )
 
+    def list_clean_users(self, now: float | None = None) -> list[dict]:
+        """الحسابات السليمة: غير محظورة وبلا اشتباه."""
+        return self._list_admin_users(
+            "WHERE u.is_banned = 0 AND u.is_flagged = 0",
+            "u.created_at DESC, u.telegram_id DESC", None, now=now,
+        )
+
+    def list_verified_users(self, now: float | None = None) -> list[dict]:
+        """الحسابات الموثّقة المحفظة فقط."""
+        return self._list_admin_users(
+            "WHERE u.verified_wallet IS NOT NULL",
+            "u.created_at DESC, u.telegram_id DESC", None, now=now,
+        )
+
     def list_users(self, limit: int = 200, now: float | None = None) -> list[dict]:
         """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات وإعلانات)."""
         limit = max(1, min(int(limit), 200))

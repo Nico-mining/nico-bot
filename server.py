@@ -581,6 +581,16 @@ def create_app(
             user["is_admin"] = user.get("telegram_id") in app.config["ADMIN_IDS"]
         return users
 
+    def admin_category_lists() -> dict:
+        """كل فئات الإدارة دفعة واحدة لتحديث الأزرار والعدّادات فورًا."""
+        return {
+            "users": annotate_admin_users(store.list_flagged_users()),
+            "banned_users": annotate_admin_users(store.list_banned_users()),
+            "clean_users": annotate_admin_users(store.list_clean_users()),
+            "verified_users": annotate_admin_users(store.list_verified_users()),
+            "all_users": annotate_admin_users(store.list_users()),
+        }
+
     def unban_admin_if_needed(telegram_id: int, state):
         """حساب الإدارة لا يُحظر أبدًا؛ يُفك أي حظر قديم عند أول طلب."""
         if telegram_id in app.config["ADMIN_IDS"] and state.is_banned:
@@ -761,11 +771,7 @@ def create_app(
         uid, err = auth_or_error(admin=True)
         if err is not None:
             return err
-        return jsonify(
-            ok=True, code="ok",
-            users=annotate_admin_users(store.list_flagged_users()),
-            banned_users=annotate_admin_users(store.list_banned_users()),
-        )
+        return jsonify(ok=True, code="ok", **admin_category_lists())
 
     @app.get("/api/admin/banned")
     def api_admin_banned():
@@ -776,6 +782,28 @@ def create_app(
         return jsonify(
             ok=True, code="ok",
             users=annotate_admin_users(store.list_banned_users()),
+        )
+
+    @app.get("/api/admin/clean")
+    def api_admin_clean():
+        """الحسابات السليمة فقط: غير محظورة وبلا اشتباه."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        return jsonify(
+            ok=True, code="ok",
+            users=annotate_admin_users(store.list_clean_users()),
+        )
+
+    @app.get("/api/admin/verified")
+    def api_admin_verified():
+        """الحسابات الموثّقة المحفظة فقط."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        return jsonify(
+            ok=True, code="ok",
+            users=annotate_admin_users(store.list_verified_users()),
         )
 
     @app.get("/api/admin/users")
@@ -811,9 +839,7 @@ def create_app(
             return error(code, 404)
         return jsonify(
             ok=True, code=code, telegram_id=target, banned=banned,
-            users=annotate_admin_users(store.list_flagged_users()),
-            banned_users=annotate_admin_users(store.list_banned_users()),
-            all_users=annotate_admin_users(store.list_users()),
+            **admin_category_lists(),
         )
 
     @app.post("/api/admin/flag")
@@ -832,9 +858,7 @@ def create_app(
             return error(code, 404)
         return jsonify(
             ok=True, code=code, telegram_id=target, flagged=flagged,
-            users=annotate_admin_users(store.list_flagged_users()),
-            banned_users=annotate_admin_users(store.list_banned_users()),
-            all_users=annotate_admin_users(store.list_users()),
+            **admin_category_lists(),
         )
 
     @app.post("/api/start-mining")
