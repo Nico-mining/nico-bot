@@ -663,7 +663,10 @@ def create_app(
 
     def state_payload(telegram_id: int) -> dict:
         now = time.time()
-        s = store.get_user(telegram_id)
+        # لقطة واحدة باتصال واحد بدل ثمانية استعلامات منفصلة؛
+        # هذا كان جزءًا كبيرًا من تأخر ردّ استلام مكافأة القناة.
+        snapshot = store.user_snapshot(telegram_id, now=now)
+        s = snapshot["state"]
         tier_name, tier_icon = store.tier_for_level(s.level)
         if s.session_ends_at is None:
             mining_status = "idle"
@@ -671,8 +674,6 @@ def create_app(
             mining_status = "running"
         else:
             mining_status = "ready"
-        watched = store.ads_watched_today(telegram_id, now=now)
-        referral_stats = store.referral_stats(telegram_id)
         return {
             "telegram_id": s.telegram_id,
             "is_admin": telegram_id in app.config["ADMIN_IDS"],
@@ -694,11 +695,11 @@ def create_app(
                 "level_reward": store.reward_for_level(s.level),
             },
             "ads": {
-                "watched_today": watched,
-                "watched_total": store.ads_watched_total(telegram_id),
+                "watched_today": snapshot["ads_today"],
+                "watched_total": snapshot["ads_total"],
                 "reward": store.ad_reward,
                 "spin_every": store.ad_spin_every,
-                "until_next_spin": store.ads_until_next_spin(telegram_id),
+                "until_next_spin": snapshot["ads_until_next_spin"],
             },
             "daily": {
                 "streak": s.daily_streak,
@@ -718,14 +719,14 @@ def create_app(
                 "weights": list(store.wheel_weights),
                 "rare_prize": 50.0,
             },
-            "referrals": store.referral_count(telegram_id),
-            "verified_referrals": referral_stats["verified_referrals"],
-            "referral_spins_earned": referral_stats["referral_spins_earned"],
-            "verified_referrals_today": store.verified_referrals_today(
-                telegram_id, now=now
-            ),
+            "referrals": snapshot["referrals"],
+            "verified_referrals": snapshot["verified_referrals"],
+            "referral_spins_earned": snapshot["referral_spins_earned"],
+            "verified_referrals_today": snapshot[
+                "verified_referrals_today"
+            ],
             "total_claims": s.total_claims,
-            "tasks": store.list_tasks(telegram_id),
+            "tasks": snapshot["tasks"],
             "prices": {
                 "upgrade_coins": store.coin_price_for_next_level(s.level),
                 "upgrade_ton": store.price_for_next_level(s.level),

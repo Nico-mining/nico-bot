@@ -33,6 +33,7 @@ import os
 import random
 import re
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -43,6 +44,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:  # PostgreSQL اختياري محليًا؛ مطلوب فقط عند ضبط DATABASE_URL
     import psycopg2
+    import psycopg2.extensions
     import psycopg2.extras
 except ImportError:  # pragma: no cover
     psycopg2 = None  # type: ignore[assignment]
@@ -136,33 +138,66 @@ class _Cursor:
 
 
 class _Connection:
-    """اتصال موحد: ينفذ SQL بصيغة SQLite ويترجمه عند الحاجة."""
+    """اتصال موحد: ينفذ SQL بصيغة SQLite ويترجمه عند الحاجة.
 
-    def __init__(self, raw, postgres: bool):
+    عند تمرير ``on_close`` (تجميع اتصالات PostgreSQL) يُعاد الاتصال
+    الخام إلى المجمّع بدل إغلاقه، إلا إذا انكسر أثناء الاستعمال.
+    """
+
+    def __init__(self, raw, postgres: bool, on_close=None):
         self._raw = raw
         self.postgres = postgres
+        self._on_close = on_close
+        self._closed = False
+        self._broken = False
+
+    def _mark_broken(self, exc: BaseException) -> None:
+        if self.postgres and psycopg2 is not None and isinstance(
+            exc, (psycopg2.OperationalError, psycopg2.InterfaceError)
+        ):
+            self._broken = True
 
     def execute(self, sql: str, params: tuple = ()) -> _Cursor:
         if not self.postgres:
             cur = self._raw.execute(sql, params)
             return _Cursor(cur, lastrowid=cur.lastrowid)
         translated = translate_sql_for_postgres(sql)
-        cur = self._raw.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute(translated, params)
-        lastrowid = None
-        if "RETURNING id" in translated:
-            row = cur.fetchone()
-            lastrowid = row["id"] if row else None
+        try:
+            cur = self._raw.cursor(
+                cursor_factory=psycopg2.extras.RealDictCursor
+            )
+            cur.execute(translated, params)
+            lastrowid = None
+            if "RETURNING id" in translated:
+                row = cur.fetchone()
+                lastrowid = row["id"] if row else None
+        except BaseException as exc:
+            self._mark_broken(exc)
+            raise
         return _Cursor(cur, lastrowid=lastrowid)
 
     def commit(self) -> None:
-        self._raw.commit()
+        try:
+            self._raw.commit()
+        except BaseException as exc:
+            self._mark_broken(exc)
+            raise
 
     def rollback(self) -> None:
-        self._raw.rollback()
+        try:
+            self._raw.rollback()
+        except BaseException as exc:
+            self._mark_broken(exc)
+            raise
 
     def close(self) -> None:
-        self._raw.close()
+        if self._closed:
+            return
+        self._closed = True
+        if self._on_close is not None:
+            self._on_close(self._raw, self._broken)
+        else:
+            self._raw.close()
 
     def __enter__(self) -> "_Connection":
         return self
@@ -324,13 +359,103 @@ class MiningStore:
         self.referral_burst_day_limit = max(2, int(referral_burst_day_limit))
         # حسابات الإدارة لا يعلّمها كشف الرشق التلقائي كمشتبهة.
         self.protected_ids = {int(x) for x in (protected_ids or ())}
+        # تجميع اتصالات PostgreSQL: فتح اتصال Neon جديد (TLS + مصادقة)
+        # لكل استعلام صغير كان يضيف ثواني لطلبات بسيطة مثل استلام
+        # مكافأة مهمة القناة، لأن حالة المستخدم وحدها تُجلب بعدة
+        # استعلامات متتابعة. نعيد استعمال الاتصالات السليمة بدل ذلك.
+        self._pg_pool: list[tuple[object, float]] = []
+        self._pg_pool_lock = threading.Lock()
+        self._pg_pool_max_idle = 8
         self._init_db()
 
     # ---------- infrastructure ----------
 
+    def _new_postgres_connection(self):
+        raw = psycopg2.connect(
+            self.database_url,
+            connect_timeout=10,
+            keepalives=1,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=3,
+        )
+        # القراءات لا تحتاج معاملة ضمنية ولا commit شبكيًا بعدها؛
+        # الكتابات الحساسة تمرّ بـ _tx الذي يفتح BEGIN صراحةً
+        # ويقفل استشاريًا، فيبقى التسلسل والذرية كما هما.
+        raw.autocommit = True
+        return raw
+
+    def _checkout_postgres_connection(self):
+        while True:
+            with self._pg_pool_lock:
+                if not self._pg_pool:
+                    break
+                raw, returned_at = self._pg_pool.pop()
+            if getattr(raw, "closed", 0):
+                continue
+            if time.monotonic() - returned_at > 30:
+                # اتصال خامل طويلًا قد تكون Neon/الشبكة أغلقته بصمت
+                # (خصوصًا بعد نوم Render): تحقق سريع واحد هنا أرخص
+                # من فشل الطلب الحقيقي، ولا يحدث إلا بعد خمول.
+                try:
+                    cur = raw.cursor()
+                    try:
+                        cur.execute("SELECT 1")
+                        cur.fetchone()
+                    finally:
+                        cur.close()
+                except Exception:
+                    try:
+                        raw.close()
+                    except Exception:
+                        pass
+                    continue
+            return raw
+        return self._new_postgres_connection()
+
+    def _return_postgres_connection(self, raw, broken: bool = False) -> None:
+        if broken or getattr(raw, "closed", 0):
+            try:
+                raw.close()
+            except Exception:
+                pass
+            return
+        try:
+            # لا نعيد اتصالًا بمعاملة مفتوحة إلى المجمّع أبدًا.
+            if (
+                raw.get_transaction_status()
+                != psycopg2.extensions.TRANSACTION_STATUS_IDLE
+            ):
+                raw.rollback()
+        except Exception:
+            try:
+                raw.close()
+            except Exception:
+                pass
+            return
+        with self._pg_pool_lock:
+            if len(self._pg_pool) < self._pg_pool_max_idle:
+                self._pg_pool.append((raw, time.monotonic()))
+                return
+        raw.close()
+
+    def close(self) -> None:
+        """إغلاق اتصالات PostgreSQL الخاملة في المجمّع (عند الإيقاف)."""
+        with self._pg_pool_lock:
+            pooled, self._pg_pool = self._pg_pool, []
+        for raw, _returned_at in pooled:
+            try:
+                raw.close()
+            except Exception:
+                pass
+
     def _connect(self) -> _Connection:
         if self.is_postgres:
-            return _Connection(psycopg2.connect(self.database_url), postgres=True)
+            return _Connection(
+                self._checkout_postgres_connection(),
+                postgres=True,
+                on_close=self._return_postgres_connection,
+            )
         conn = sqlite3.connect(self.db_path, isolation_level=None)
         conn.row_factory = sqlite3.Row
         return _Connection(conn, postgres=False)
@@ -836,6 +961,19 @@ class MiningStore:
         now = time.time() if now is None else now
         if referred_by == telegram_id:
             referred_by = None
+        # مسار سريع للمستخدم الموجود: كل طلب API موثّق يمرّ من هنا،
+        # فلا داعي لمعاملة كتابة مقفلة إن لم يتغيّر الاسم/اليوزرنيم
+        # وتنبيه الدخول مطالب به أصلًا. أي حالة أخرى (جديد، تنبيه
+        # معلّق، أو ملف تغيّر) تأخذ مسار المعاملة المسلسلة الكامل،
+        # فتبقى المطالبة بالتنبيه ذرية ومرة واحدة.
+        existing = self._get_user_or_none(telegram_id)
+        if (
+            existing is not None
+            and (not claim_alert or existing.new_user_alerted_at is not None)
+            and (username is None or existing.username == username)
+            and (first_name is None or existing.first_name == first_name)
+        ):
+            return existing, False, False
         should_alert = False
         with self._tx() as conn:
             if referred_by is not None:
@@ -872,7 +1010,12 @@ class MiningStore:
                     (now, telegram_id),
                 )
                 should_alert = cursor.rowcount == 1
-        return self.get_user(telegram_id), already is None, should_alert
+            # الحالة النهائية من نفس المعاملة، دون جلب إضافي بعدها.
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+        state = self._apply_session_reward_fix(self._state(row))
+        return state, already is None, should_alert
 
     @staticmethod
     def _state(row) -> UserState:
@@ -916,14 +1059,7 @@ class MiningStore:
             (reason, now, telegram_id),
         )
 
-    def get_user(self, telegram_id: int) -> UserState:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
-            ).fetchone()
-        if row is None:
-            raise KeyError(f"Unknown user: {telegram_id}")
-        state = self._state(row)
+    def _apply_session_reward_fix(self, state: UserState) -> UserState:
         # جلسة بدأت قبل رفع مكافأة المستوى (مثلاً 7.5 ثم صارت 10):
         # ارفع مكافأة الجلسة الجارية لقيمة المستوى الحالية حتى يتطابق
         # المعروض في الواجهة مع ما سيُستلم فعلياً.
@@ -935,10 +1071,106 @@ class MiningStore:
                         "UPDATE users SET session_reward = ?"
                         " WHERE telegram_id = ? AND session_ends_at IS NOT NULL"
                         " AND COALESCE(session_reward, 0) < ?",
-                        (current, telegram_id, current),
+                        (current, state.telegram_id, current),
                     )
                 state = replace(state, session_reward=current)
         return state
+
+    def _get_user_or_none(self, telegram_id: int) -> UserState | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return self._apply_session_reward_fix(self._state(row))
+
+    def get_user(self, telegram_id: int) -> UserState:
+        state = self._get_user_or_none(telegram_id)
+        if state is None:
+            raise KeyError(f"Unknown user: {telegram_id}")
+        return state
+
+    @staticmethod
+    def _task_dicts(rows) -> list[dict]:
+        tasks = [dict(r) for r in rows]
+        for task in tasks:
+            # مهمة قناة قديمة برابط فارغ تظهر بالرابط الافتراضي
+            if task["title"] == "انضم إلى القناة" and not (
+                task["url"] or ""
+            ).strip():
+                task["url"] = DEFAULT_CHANNEL_URL
+        return tasks
+
+    def user_snapshot(
+        self, telegram_id: int, now: float | None = None
+    ) -> dict:
+        """حالة المستخدم وكل عدّادات الواجهة باتصال واحد واستعلامين.
+
+        كانت حالة الواجهة تُبنى بثمانية استعلامات منفصلة، كل واحد
+        باتصال PostgreSQL جديد؛ على Neon بعيدة عن Render هذا وحده
+        كان يضيف ثواني لردّ كل عملية، ومنها استلام مكافأة القناة.
+        """
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.*,
+                    (SELECT COALESCE(SUM(a."count"), 0) FROM ad_views a
+                     WHERE a.telegram_id = u.telegram_id) AS ads_total,
+                    (SELECT COALESCE(MAX(CASE WHEN a."day" = ?
+                        THEN a."count" ELSE 0 END), 0) FROM ad_views a
+                     WHERE a.telegram_id = u.telegram_id) AS ads_today,
+                    (SELECT COUNT(*) FROM users r
+                     WHERE r.referred_by = u.telegram_id) AS referrals,
+                    (SELECT COUNT(*) FROM users r
+                     WHERE r.referred_by = u.telegram_id
+                       AND r.verified_wallet IS NOT NULL)
+                        AS verified_referrals,
+                    (SELECT COUNT(*) FROM users r
+                     WHERE r.referred_by = u.telegram_id
+                       AND r.referral_bonus_paid = 1) AS paid_bonuses,
+                    (SELECT COUNT(*) FROM users r
+                     WHERE r.referred_by = u.telegram_id
+                       AND r.verified_wallet IS NOT NULL
+                       AND r.verified_at IS NOT NULL
+                       AND r.verified_at > ?)
+                        AS verified_referrals_today
+                FROM users u WHERE u.telegram_id = ?
+                """,
+                (self._day_key(now), now - 24 * 3600.0, telegram_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Unknown user: {telegram_id}")
+            task_rows = conn.execute(
+                """
+                SELECT t.id, t.title, t.url, t.reward,
+                       (ut.task_id IS NOT NULL) AS done
+                FROM tasks t
+                LEFT JOIN user_tasks ut
+                  ON ut.task_id = t.id AND ut.telegram_id = ?
+                WHERE t.active = 1 ORDER BY t.id
+                """,
+                (telegram_id,),
+            ).fetchall()
+        ads_total = int(row["ads_total"] or 0)
+        return {
+            "state": self._apply_session_reward_fix(self._state(row)),
+            "ads_today": int(row["ads_today"] or 0),
+            "ads_total": ads_total,
+            "ads_until_next_spin": (
+                self.ad_spin_every - (ads_total % self.ad_spin_every)
+            ),
+            "referrals": int(row["referrals"] or 0),
+            "verified_referrals": int(row["verified_referrals"] or 0),
+            "referral_spins_earned": (
+                int(row["paid_bonuses"] or 0) * self.referral_wheel_spins
+            ),
+            "verified_referrals_today": int(
+                row["verified_referrals_today"] or 0
+            ),
+            "tasks": self._task_dicts(task_rows),
+        }
 
     def referral_count(self, telegram_id: int) -> int:
         with self._connect() as conn:
@@ -1611,33 +1843,44 @@ class MiningStore:
                 """,
                 (telegram_id,),
             ).fetchall()
-        tasks = [dict(r) for r in rows]
-        for task in tasks:
-            # مهمة قناة قديمة برابط فارغ تظهر بالرابط الافتراضي
-            if task["title"] == "انضم إلى القناة" and not (task["url"] or "").strip():
-                task["url"] = DEFAULT_CHANNEL_URL
-        return tasks
+        return self._task_dicts(rows)
 
     def complete_task(
         self, telegram_id: int, task_id: int, now: float | None = None
     ) -> tuple[bool, str, UserState]:
+        """إكمال مهمة ومنح مكافأتها مرة واحدة، بمعاملة واحدة.
+
+        الحماية كما هي: الحظر يُفحص، والمهمة يجب أن تكون فعالة،
+        وقيد (telegram_id, task_id) مع INSERT OR IGNORE يمنع منح
+        المكافأة مرتين حتى عند ضغطين متزامنين داخل المعاملة
+        المسلسلة. الجديد فقط تقليل الرحلات: لا ensure_user منفصل
+        قبلها ولا get_user بعدها.
+        """
         now = time.time() if now is None else now
-        self.ensure_user(telegram_id, now=now)
-        result: tuple[bool, str] | None = None
         with self._tx() as conn:
-            user_row = conn.execute(
-                "SELECT is_banned FROM users WHERE telegram_id = ?", (telegram_id,)
+            conn.execute(
+                "INSERT OR IGNORE INTO users (telegram_id, created_at)"
+                " VALUES (?, ?)",
+                (telegram_id, now),
+            )
+            row = conn.execute(
+                """
+                SELECT u.*, t.id AS task_pk, t.title AS task_title,
+                       t.url AS task_url, t.reward AS task_reward
+                FROM users u
+                LEFT JOIN tasks t ON t.id = ? AND t.active = 1
+                WHERE u.telegram_id = ?
+                """,
+                (task_id, telegram_id),
             ).fetchone()
-            task = conn.execute(
-                "SELECT * FROM tasks WHERE id = ? AND active = 1", (task_id,)
-            ).fetchone()
-            if user_row is not None and self._row_banned(user_row):
+            state = self._state(row)
+            if self._row_banned(row):
                 result = (False, "banned")
-            elif task is None:
+            elif row["task_pk"] is None:
                 result = (False, "no_task")
             else:
-                if task["title"] == "انضم إلى القناة" and not (
-                    task["url"] or ""
+                if row["task_title"] == "انضم إلى القناة" and not (
+                    row["task_url"] or ""
                 ).strip():
                     # مهمة قديمة برابط فارغ: تُصلَح للافتراضي وتُمنح المكافأة
                     conn.execute(
@@ -1653,11 +1896,19 @@ class MiningStore:
                     result = (False, "already_done")
                 else:
                     conn.execute(
-                        "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
-                        (task["reward"], telegram_id),
+                        "UPDATE users SET balance = balance + ?"
+                        " WHERE telegram_id = ?",
+                        (row["task_reward"], telegram_id),
+                    )
+                    state = replace(
+                        state, balance=state.balance + row["task_reward"]
                     )
                     result = (True, "claimed")
-        return result[0], result[1], self.get_user(telegram_id)
+        return (
+            result[0],
+            result[1],
+            self._apply_session_reward_fix(state),
+        )
 
     # ---------- payments (verification & level upgrades) ----------
 
