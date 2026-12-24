@@ -209,7 +209,7 @@ async def level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         lines.append(
             f"⬆️ ترقية بعملاتك: {coins(coin_price)} "
             f"(رصيدك {coins(state.balance)}) — ابعت /upgrade_coins\n"
-            "أو اشترِ مستوى معيّن دفعة وحدة، مثال المستوى 5: /upgrade_coins 5"
+            "أو اشترِ مستوى معيّن دفعة وحدة بسعر المستوى نفسه فقط، مثال المستوى 10 بـ18 NIC: /upgrade_coins 10"
         )
         lines.append(f"⚡ ترقية فورية بالدفع: {ton(price)}")
         if not state.verified:

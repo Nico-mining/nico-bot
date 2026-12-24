@@ -592,28 +592,22 @@ class MiningStore:
         )
 
     def coin_price_to_level(self, current_level: int, target_level: int) -> float | None:
-        """مجموع أسعار NIC من الحالي للهدف: من 1 إلى 5 = 10+11+12+13 = 46."""
+        """سعر المستوى الهدف نفسه فقط بـNIC: الهدف + 8 (10 = 18، 100 = 108)."""
         if not self.valid_target_level(current_level, target_level):
             return None
-        return round(sum(
-            self.coin_price_for_next_level(level)
-            for level in range(current_level, target_level)
-        ), 6)
+        return round(self.coin_price_for_next_level(target_level - 1), 6)
 
     def ton_price_to_level(self, current_level: int, target_level: int) -> float | None:
-        """مجموع أسعار TON من الحالي للهدف: من 1 إلى 5 = 1+2+3+4 = 10."""
+        """سعر المستوى الهدف نفسه فقط بـTON: الهدف - 1 (10 = 9، 100 = 99)."""
         if not self.valid_target_level(current_level, target_level):
             return None
-        return round(sum(
-            self.price_for_next_level(level)
-            for level in range(current_level, target_level)
-        ), 6)
+        return round(self.price_for_next_level(target_level - 1), 6)
 
     def upgrade_with_coins(
         self, telegram_id: int, target_level: int | None = None,
         now: float | None = None,
     ) -> tuple[bool, str, UserState]:
-        """Upgrade to target_level (default: next) paying total NIC; verified only."""
+        """Upgrade to target_level (default: next) paying that level's NIC price; verified only."""
         now = time.time() if now is None else now
         self.ensure_user(telegram_id, now=now)
         with self._tx() as conn:
@@ -1604,11 +1598,11 @@ class MiningStore:
             elif pay["purpose"] == "level":
                 if user["level"] >= self.max_level:
                     return False, "max_level"
-                # المبلغ المسجل هو مجموع الترقيات للهدف؛ استنتج الهدف منه
+                # المبلغ المسجل هو سعر المستوى الهدف نفسه؛ استنتج الهدف منه
                 target = user["level"] + 1
                 for cand in range(user["level"] + 1, self.max_level + 1):
-                    total = self.ton_price_to_level(user["level"], cand)
-                    if total is not None and abs(total - (pay["amount_ton"] or 0)) < 1e-9:
+                    price = self.ton_price_to_level(user["level"], cand)
+                    if price is not None and abs(price - (pay["amount_ton"] or 0)) < 1e-9:
                         target = cand
                 conn.execute(
                     "UPDATE users SET level = ? WHERE telegram_id = ?",

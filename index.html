@@ -586,7 +586,7 @@
           <div class="t">💎 المستوى الأقصى 100 · ألماس</div>
           <div class="s">بـ NIC من <span class="num ltr">10</span> حتى <span class="num ltr">108</span> (+1 كل ترقية)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">99</span> (+1 كل ترقية)</div>
         </div>
-        <div class="up-val"><div class="v num ltr">255 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
+        <div class="up-val"><div class="v num ltr">257.5 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
       </div>
       <button class="levels-toggle" id="btnLevels" type="button" aria-expanded="false">عرض كل المستويات 1 – 100</button>
       <div class="levels-list" id="levelsList" hidden>
@@ -849,8 +849,8 @@
   function tierFor(level){ return TIERS[Math.min(4, Math.floor((level-1)/20))]; }
   function priceFor(level){ return level; } // level 1->2 costs 1 TON, +1 TON each upgrade, level 99->100 costs 99 TON
   function coinPriceFor(level){ return 10 + 1 * (level-1); } // level 1->2 costs 10 NIC, +1 per upgrade, 99->100 costs 108 NIC
-  function coinPriceTo(from, target){ var t=0; for(var l=from;l<target;l++) t+=coinPriceFor(l); return t; } // 1->5 = 10+11+12+13 = 46 NIC
-  function tonPriceTo(from, target){ var t=0; for(var l=from;l<target;l++) t+=priceFor(l); return t; } // 1->5 = 1+2+3+4 = 10 TON
+  function coinPriceTo(from, target){ return coinPriceFor(target-1); } // target level price only: level 10 = 18 NIC, 100 = 108 NIC
+  function tonPriceTo(from, target){ return priceFor(target-1); } // target level price only: level 10 = 9 TON, 100 = 99 TON
   function selectedTarget(){
     var el = $("targetLevelInput");
     var v = el ? parseInt(el.value, 10) : NaN;
