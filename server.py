@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 
 # حساب الإدارة الذي يتواصل معه المستخدمون عند الحظر أو طلب الدعم
-ADMIN_CONTACT_URL = "https://t.me/LEGEND_L17"
+ADMIN_CONTACT_URL = "https://t.me/Nicotine_Support"
 
 # قناة المشروع (قابلة للتجاوز بمتغير CHANNEL_URL)
 DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
