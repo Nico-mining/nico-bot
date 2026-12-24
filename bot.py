@@ -32,6 +32,7 @@ from mining import (
     format_amount,
     format_duration_en,
     friend_verified_message,
+    new_user_admin_message,
 )
 
 load_dotenv()
@@ -146,6 +147,33 @@ async def reply(update: Update, text: str, reply_markup=None) -> None:
 
 # ---------- user commands ----------
 
+async def notify_admins_new_user(
+    context: ContextTypes.DEFAULT_TYPE, user
+) -> None:
+    """Alert every admin in the bot chat about a brand-new user.
+
+    Called only when this /start created the account (never for
+    returning users, and never when the new user is an admin).
+    A send failure never breaks the welcome message.
+    """
+    if user.id in ADMIN_IDS:
+        return
+    try:
+        text = new_user_admin_message(
+            store, user.id, name=user.full_name, username=user.username
+        )
+    except Exception as exc:
+        logger.warning("new user notification failed: %s", exc)
+        return
+    for admin_id in sorted(ADMIN_IDS):
+        if admin_id == user.id:
+            continue
+        try:
+            await context.bot.send_message(chat_id=admin_id, text=text)
+        except Exception as exc:
+            logger.warning("new user notification failed: %s", exc)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     referred_by = None
@@ -154,8 +182,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             referred_by = int(context.args[0][4:])
         except ValueError:
             referred_by = None
-    state = store.ensure_user(
-        user.id, referred_by=referred_by, first_name=user.first_name
+    state, created = store.ensure_user_with_created(
+        user.id,
+        referred_by=referred_by,
+        username=user.username,
+        first_name=user.first_name,
     )
     await reply(
         update,
@@ -173,6 +204,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "or join our channel for updates.",
         reply_markup=START_KEYBOARD,
     )
+    if created:
+        # مستخدم جديد فعلًا بهذا الـ/start: نبّه الإدارة مرة واحدة
+        # في محادثة البوت (لا للعائدين ولا للإدارة نفسها).
+        await notify_admins_new_user(context, user)
 
 
 async def mine(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

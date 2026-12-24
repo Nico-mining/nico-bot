@@ -44,6 +44,7 @@ from mining import (
     format_amount,
     format_duration_en,
     friend_verified_message,
+    new_user_admin_message,
     normalize_ton_address,
     normalize_ton_hash,
 )
@@ -1192,6 +1193,28 @@ def create_app(
         except Exception as exc:
             logger.warning("friend verified notification failed: %s", exc)
 
+    def notify_admins_new_user(
+        user_id: int, name: str | None, username: str | None
+    ):
+        """Alert every admin in the bot chat about a brand-new user.
+
+        Sent only for a user created by this very /start (never for
+        returning users, and never when the new user is an admin).
+        A send failure never breaks the welcome message.
+        """
+        if user_id in app.config["ADMIN_IDS"]:
+            return
+        try:
+            text = new_user_admin_message(
+                store, user_id, name=name, username=username
+            )
+        except Exception as exc:
+            logger.warning("new user notification failed: %s", exc)
+            return
+        for admin_id in sorted(app.config["ADMIN_IDS"]):
+            if admin_id != user_id:
+                send_telegram(admin_id, text)
+
     def handle_business_connection(connection: dict):
         """يحفظ حالة ربط حساب محمد الخاص عبر Telegram Business."""
         connection_id = str(connection.get("id") or "").strip()
@@ -1341,7 +1364,7 @@ def create_app(
                 referred_by = int(args[0][4:])
             except ValueError:
                 referred_by = None
-        state = store.ensure_user(
+        state, created = store.ensure_user_with_created(
             user_id,
             referred_by=referred_by,
             username=(str(sender["username"]) if sender.get("username") else None),
@@ -1379,6 +1402,22 @@ def create_app(
                 with_channel_button=True,
                 app_button_text="⛏️ Open NICO Mining",
             )
+            if created:
+                # مستخدم جديد فعلًا بهذا الـ/start: نبّه الإدارة مرة
+                # واحدة في محادثة البوت (لا للعائدين ولا للإدارة).
+                full_name = " ".join(
+                    str(sender.get(field) or "").strip()
+                    for field in ("first_name", "last_name")
+                ).strip()
+                notify_admins_new_user(
+                    user_id,
+                    full_name or None,
+                    (
+                        str(sender["username"])
+                        if sender.get("username")
+                        else None
+                    ),
+                )
         elif command == "/balance":
             stats = store.referral_stats(user_id)
             send_telegram(

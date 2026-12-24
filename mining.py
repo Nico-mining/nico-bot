@@ -36,8 +36,10 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:  # PostgreSQL اختياري محليًا؛ مطلوب فقط عند ضبط DATABASE_URL
     import psycopg2
@@ -234,6 +236,8 @@ class UserState:
     is_flagged: bool = False
     flag_reason: str | None = None
     first_name: str | None = None
+    username: str | None = None
+    created_at: float | None = None
 
     @property
     def verified(self) -> bool:
@@ -736,6 +740,29 @@ class MiningStore:
         username: str | None = None,
         first_name: str | None = None,
     ) -> UserState:
+        state, _created = self.ensure_user_with_created(
+            telegram_id,
+            referred_by=referred_by,
+            now=now,
+            username=username,
+            first_name=first_name,
+        )
+        return state
+
+    def ensure_user_with_created(
+        self,
+        telegram_id: int,
+        referred_by: int | None = None,
+        now: float | None = None,
+        username: str | None = None,
+        first_name: str | None = None,
+    ) -> tuple[UserState, bool]:
+        """مثل ensure_user مع إرجاع هل أُنشئ الحساب الآن فعلًا.
+
+        فحص الوجود والإنشاء داخل نفس المعاملة المسلسلة، فلا يظهر
+        مستخدم «جديدًا» مرتين عند وصول طلبين متزامنين؛ يُستخدم ذلك
+        لتنبيه الإدارة مرة واحدة عند أول /start فقط.
+        """
         now = time.time() if now is None else now
         if referred_by == telegram_id:
             referred_by = None
@@ -766,7 +793,7 @@ class MiningStore:
                     " WHERE telegram_id = ?",
                     (username, first_name, telegram_id),
                 )
-        return self.get_user(telegram_id)
+        return self.get_user(telegram_id), already is None
 
     @staticmethod
     def _state(row) -> UserState:
@@ -789,6 +816,8 @@ class MiningStore:
             is_flagged=bool(row["is_flagged"]) if "is_flagged" in row.keys() else False,
             flag_reason=row["flag_reason"] if "flag_reason" in row.keys() else None,
             first_name=row["first_name"] if "first_name" in row.keys() else None,
+            username=row["username"] if "username" in row.keys() else None,
+            created_at=row["created_at"] if "created_at" in row.keys() else None,
         )
 
     @staticmethod
@@ -833,6 +862,14 @@ class MiningStore:
             row = conn.execute(
                 "SELECT COUNT(*) AS n FROM users WHERE referred_by = ?",
                 (telegram_id,),
+            ).fetchone()
+        return int(row["n"])
+
+    def total_users(self) -> int:
+        """عدد كل المستخدمين المسجلين (يشمل من أُنشئ للتو)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM users"
             ).fetchone()
         return int(row["n"])
 
@@ -2048,4 +2085,84 @@ def friend_verified_message(
         f"👥 Verified referrals: {stats['verified_referrals']}\n"
         f"🎡 Extra wheel spins: {inviter.wheel_spins}\n"
         f"{bonus_line}"
+    )
+
+
+def _clean_display_text(value: str | None) -> str:
+    """اسم/يوزر بسطر واحد حتى لا يكسر تنسيق رسالة الإدارة."""
+    return " ".join(str(value or "").split()).strip()
+
+
+def new_user_admin_message(
+    store: MiningStore,
+    user_id: int,
+    *,
+    name: str | None = None,
+    username: str | None = None,
+    joined_at: float | None = None,
+) -> str:
+    """English bot-chat alert sent to admins when a new user joins.
+
+    Shows the new user's name, username, ID, join time in Damascus
+    time, source (referral with the inviter, or direct), and the
+    total registered-user count including this user.
+    """
+    user = store.get_user(user_id)
+    display_name = (
+        _clean_display_text(name)
+        or _clean_display_text(user.first_name)
+        or "—"
+    )
+    clean_username = _clean_display_text(
+        username if username is not None else user.username
+    ).lstrip("@")
+    username_line = f"@{clean_username}" if clean_username else "No username"
+
+    stamp = joined_at if joined_at is not None else user.created_at
+    if stamp is None:
+        stamp = time.time()
+    try:
+        tz = ZoneInfo("Asia/Damascus")
+        tz_label = "Asia/Damascus"
+    except ZoneInfoNotFoundError:  # بيئة بلا قاعدة مناطق زمنية
+        tz = timezone(timedelta(hours=3))
+        tz_label = "UTC+3"
+    joined_line = (
+        datetime.fromtimestamp(float(stamp), tz).strftime("%Y-%m-%d %H:%M")
+        + f" ({tz_label})"
+    )
+
+    if user.referred_by:
+        inviter_label = f"ID {user.referred_by}"
+        try:
+            inviter = store.get_user(user.referred_by)
+        except KeyError:
+            inviter = None
+        if inviter is not None:
+            inviter_name = _clean_display_text(inviter.first_name)
+            inviter_username = _clean_display_text(
+                inviter.username
+            ).lstrip("@")
+            parts = [
+                part
+                for part in (
+                    inviter_name,
+                    f"@{inviter_username}" if inviter_username else "",
+                    inviter_label,
+                )
+                if part
+            ]
+            inviter_label = " · ".join(parts)
+        source_line = f"Referral (invited by {inviter_label})"
+    else:
+        source_line = "Direct"
+
+    return (
+        "🆕 New user joined NICO Mining!\n\n"
+        f"👤 Name: {display_name}\n"
+        f"🔗 Username: {username_line}\n"
+        f"🆔 ID: {user_id}\n"
+        f"🕐 Joined: {joined_line}\n"
+        f"📥 Source: {source_line}\n"
+        f"👥 Total users: {store.total_users()}"
     )
