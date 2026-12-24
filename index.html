@@ -678,22 +678,6 @@
         <button class="btn-ton-disconnect" id="btnTonDisconnect" type="button" hidden>فصل</button>
       </div>
       <button class="btn-wide" id="btnVerify" type="button"><svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span></button>
-      <div class="verify-form" id="verifyForm" hidden>
-        <div class="gate-note"><svg><use href="#i-shield"/></svg><span>أرسل <b class="num ltr">0.06 TON</b> من محفظتك إلى عنوان الاستلام، واكتب التعليق كما هو، ثم أدخل عنوان محفظتك واضغط إرسال التوثيق. التوثيق تلقائي فور تأكد الدفعة على الشبكة، ومكافأته <b class="num ltr">1 NIC</b>.</span></div>
-        <span class="verify-label">عنوان استلام التوثيق</span>
-        <div class="verify-copy-row"><span class="url" id="ownerWallet">—</span><button class="btn-copy" id="btnCopyOwnerWallet" type="button">نسخ</button></div>
-        <span class="verify-label">التعليق (المذكرة) مع الدفعة</span>
-        <div class="verify-copy-row"><span class="url" id="verifyMemo">—</span><button class="btn-copy" id="btnCopyMemo" type="button">نسخ</button></div>
-        <div class="field">
-          <label for="verifyWallet">عنوان محفظتك التي أرسلت منها</label>
-          <input id="verifyWallet" type="text" autocomplete="off" spellcheck="false" placeholder="UQ... أو EQ...">
-        </div>
-        <div class="field">
-          <label for="verifyTxHash">رقم المعاملة (اختياري إذا كتبت التعليق)</label>
-          <input id="verifyTxHash" type="text" autocomplete="off" spellcheck="false" placeholder="هاش المعاملة">
-        </div>
-        <button class="btn-wide" id="btnVerifySubmit" type="button"><svg><use href="#i-shield"/></svg>إرسال التوثيق</button>
-      </div>
       <p class="no-tap" id="verifyNote">في هذا النموذج التوثيق محاكاة فقط، ولا يُطلب أي دفع حقيقي.</p>
     </div>
 
@@ -1084,14 +1068,13 @@
       }
     }
     if(s.prices){
-      if(s.prices.owner_wallet){ $("ownerWallet").textContent = s.prices.owner_wallet; $("levelOwnerWallet").textContent = s.prices.owner_wallet; }
-      if(s.prices.verification_memo) $("verifyMemo").textContent = s.prices.verification_memo;
+      if(s.prices.owner_wallet){ state.ownerWallet = s.prices.owner_wallet; $("levelOwnerWallet").textContent = s.prices.owner_wallet; }
+      if(s.prices.verification_memo) state.verificationMemo = s.prices.verification_memo;
       if(s.prices.level_memo) $("levelMemo").textContent = s.prices.level_memo;
       if(s.prices.upgrade_ton) $("levelPayAmount").textContent = fmtPrice(s.prices.upgrade_ton) + " TON";
     }
-    $("verifyNote").textContent = "التوثيق تلقائي: أرسل 0.06 TON مع التعليق، ثم أدخل محفظتك واضغط إرسال التوثيق.";
+    $("verifyNote").textContent = "اربط محفظتك أولاً، ثم اضغط توثيق المحفظة وادفع 0.06 TON من محفظتك المربوطة، والتوثيق بيصير تلقائياً.";
     if(state.verified){
-      $("verifyForm").hidden = true;
       $("shieldBox").classList.add("ok");
       $("verifyTitle").textContent = "المحفظة موثّقة";
       $("verifySub").textContent = "حسابك موثّق · السحب والترقيات والإحالات مفتوحة";
@@ -1625,16 +1608,18 @@
     return addr && addr.length > 14 ? addr.slice(0,6) + "…" + addr.slice(-6) : (addr || "—");
   }
   var tonConnectUI = null;
+  var connectedWallet = "";
   function renderTonConnect(wallet){
     var connected = !!(wallet && wallet.account && wallet.account.address);
     $("btnTonConnect").hidden = connected;
     $("tonConnected").hidden = !connected;
     $("btnTonDisconnect").hidden = !connected;
+    if(!connected) connectedWallet = "";
     if(connected){
       var friendly = rawToFriendlyTon(wallet.account.address);
       $("tonConnectedAddr").textContent = shortTonAddress(friendly);
       $("tonConnectedAddr").title = friendly;
-      $("verifyWallet").value = friendly;
+      connectedWallet = friendly;
     }
   }
   try{
@@ -1647,8 +1632,8 @@
     }
   }catch(e){ tonConnectUI = null; }
   $("btnTonConnect").addEventListener("click", function(){
-    if(!tonConnectUI){ toast("ربط المحفظة غير متاح الآن، أدخل عنوانك يدوياً."); return; }
-    tonConnectUI.openModal().catch(function(){ toast("تعذّر فتح ربط المحفظة، أدخل عنوانك يدوياً."); });
+    if(!tonConnectUI){ toast("ربط المحفظة غير متاح الآن، حاول بعد قليل."); return; }
+    tonConnectUI.openModal().catch(function(){ toast("تعذّر فتح ربط المحفظة، حاول بعد قليل."); });
   });
   $("btnTonDisconnect").addEventListener("click", function(){
     if(tonConnectUI) tonConnectUI.disconnect().catch(function(){});
@@ -1661,12 +1646,6 @@
       navigator.clipboard.writeText(text).then(done, function(){ toast(text); });
     } else { toast(text); }
   }
-  $("btnCopyOwnerWallet").addEventListener("click", function(){
-    copyText($("ownerWallet").textContent.trim(), "نُسخ عنوان الاستلام.");
-  });
-  $("btnCopyMemo").addEventListener("click", function(){
-    copyText($("verifyMemo").textContent.trim(), "نُسخ التعليق.");
-  });
   $("btnCopyLevelWallet").addEventListener("click", function(){
     copyText($("levelOwnerWallet").textContent.trim(), "نُسخ عنوان الاستلام.");
   });
@@ -1687,25 +1666,52 @@
       btn.innerHTML = "إرسال دفع المستوى";
     });
   });
-  $("btnVerifySubmit").addEventListener("click", function(){
-    var wallet = $("verifyWallet").value.trim();
-    var txHash = $("verifyTxHash").value.trim();
-    if(!wallet){ toast("أدخل عنوان محفظتك التي أرسلت منها."); return; }
-    var btn = this;
-    btn.disabled = true; btn.textContent = "جارٍ التحقق من الدفعة…";
-    apiPost("/api/verify", {wallet: wallet, tx_hash: txHash}, function(){
+  function commentPayload(memo){
+    var text = unescape(encodeURIComponent(memo));
+    var data = [0,0,0,0];
+    for(var i=0;i<text.length;i++) data.push(text.charCodeAt(i) & 0xff);
+    var cell = [0, data.length * 2].concat(data);
+    var boc = [0xb5,0xee,0x9c,0x72, 1,1,1,1,0, cell.length, 0].concat(cell);
+    var bin = "";
+    for(var k=0;k<boc.length;k++) bin += String.fromCharCode(boc[k]);
+    return btoa(bin);
+  }
+  function submitVerification(wallet, attempt){
+    return apiFetch("/api/verify", "POST", {wallet: wallet, tx_hash: ""}).then(function(d){
+      applyServerState(d.state);
       toast("تم توثيق محفظتك وربحت مكافأة التوثيق: +1 NIC");
-    }).then(function(){
-      btn.disabled = false;
-      btn.innerHTML = "إرسال التوثيق";
+    }).catch(function(e){
+      if(attempt < 6){
+        return new Promise(function(r){ setTimeout(r, 3000); }).then(function(){ return submitVerification(wallet, attempt + 1); });
+      }
+      toast(e.message || "الدفعة وصلت لكن التوثيق لم يكتمل بعد، اضغط توثيق المحفظة مرة أخرى بعد قليل.");
     });
-  });
+  }
   $("btnVerify").addEventListener("click", function(){
     if(state.verified){ toast("محفظتك موثّقة بالفعل."); return; }
     if(API_BASE){
-      var form = $("verifyForm");
-      form.hidden = !form.hidden;
-      if(!form.hidden) form.scrollIntoView({behavior:"smooth", block:"center"});
+      if(!connectedWallet || !tonConnectUI){
+        toast("اربط محفظتك أولاً، ثم اضغط توثيق المحفظة.");
+        if(tonConnectUI) tonConnectUI.openModal().catch(function(){});
+        return;
+      }
+      if(!state.ownerWallet || !state.verificationMemo){ toast("بيانات التوثيق لم تُحمّل بعد، حاول بعد قليل."); return; }
+      var btn = this;
+      btn.disabled = true; btn.textContent = "جارٍ فتح محفظتك للدفع…";
+      tonConnectUI.sendTransaction({
+        validUntil: Math.floor(Date.now() / 1000) + 600,
+        messages: [{address: state.ownerWallet, amount: "60000000", payload: commentPayload(state.verificationMemo)}]
+      }).then(function(){
+        btn.textContent = "جارٍ تأكيد الدفعة والتوثيق…";
+        return submitVerification(connectedWallet, 0);
+      }).catch(function(){
+        toast("لم تتم الدفعة، حاول مرة أخرى.");
+      }).then(function(){
+        if(!state.verified){
+          btn.disabled = false;
+          btn.innerHTML = '<svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span>';
+        }
+      });
       return;
     }
     openModal("توثيق المحفظة",
