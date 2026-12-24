@@ -6,7 +6,7 @@ Rules implemented from the owner's spec:
 - Wallet verification costs 0.06 TON and pays a one-time 1-coin bonus.
   Only verified users can withdraw or upgrade their level,
   and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
-- Ads: up to 150 ads per day, 0.05 coin per ad.
+- Ads: unlimited ads (no daily cap), 0.05 coin per ad.
 - Minimum withdrawal: 30 coins, verified users only.
 - Daily login reward, lucky wheel, and ad tasks.
 - Level upgrades have two paths: pay with earned coins (10 coins for
@@ -186,7 +186,6 @@ class MiningStore:
         level_price_max_ton: float = 99.0,
         level_upgrade_coin_base: float = 10.0,
         level_upgrade_coin_step: float = 1.0,
-        ad_daily_limit: int = 150,
         ad_reward: float = 0.05,
         daily_login_reward: float = 0.1,
         channel_task_reward: float = 0.3,
@@ -221,7 +220,6 @@ class MiningStore:
         self.level_price_max_ton = level_price_max_ton
         self.level_upgrade_coin_base = level_upgrade_coin_base
         self.level_upgrade_coin_step = level_upgrade_coin_step
-        self.ad_daily_limit = ad_daily_limit
         self.ad_reward = ad_reward
         self.daily_login_reward = daily_login_reward
         self.channel_task_reward = channel_task_reward
@@ -1022,11 +1020,11 @@ class MiningStore:
     def watch_ad(
         self, telegram_id: int, now: float | None = None
     ) -> tuple[bool, str, int, UserState]:
-        """Credit 0.05 coin for an ad view, up to the daily limit.
+        """Credit 0.05 coin for an ad view; ads are unlimited.
 
-        Returns (ok, code, ads_left_today, state). Verifying that the ad
-        was really watched needs an ad network (e.g. Adsgram) callback;
-        this records the claim and enforces the cap.
+        Returns (ok, code, ads_watched_today, state). Verifying that the
+        ad was really watched needs an ad network (e.g. Adsgram) callback;
+        this records the claim. There is no daily cap.
         """
         now = time.time() if now is None else now
         self.ensure_user(telegram_id, now=now)
@@ -1041,9 +1039,7 @@ class MiningStore:
             ).fetchone()
             watched = int(row["count"]) if row else 0
             if user_row is not None and self._row_banned(user_row):
-                result = (False, "banned", 0)
-            elif watched >= self.ad_daily_limit:
-                result = (False, "daily_limit", 0)
+                result = (False, "banned", watched)
             else:
                 conn.execute(
                     'INSERT INTO ad_views (telegram_id, "day", "count") VALUES (?, ?, 1)'
@@ -1054,7 +1050,7 @@ class MiningStore:
                     "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
                     (self.ad_reward, telegram_id),
                 )
-                result = (True, "credited", self.ad_daily_limit - watched - 1)
+                result = (True, "credited", watched + 1)
         return result[0], result[1], result[2], self.get_user(telegram_id)
 
     # ---------- ad tasks ----------

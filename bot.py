@@ -55,7 +55,6 @@ store = MiningStore(
     level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
     level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 10),
     level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 1),
-    ad_daily_limit=int(env_float("AD_DAILY_LIMIT", 150)),
     ad_reward=env_float("AD_REWARD", 0.05),
     daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
     channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
@@ -370,7 +369,7 @@ async def tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     watched = store.ads_watched_today(user_id)
     lines = [
         "📺 الإعلانات: "
-        f"{watched}/{store.ad_daily_limit} اليوم، "
+        f"شاهدت {watched} اليوم (بلا حد)، "
         f"كل إعلان {coins(store.ad_reward)} — ابعت /watch_ad بعد مشاهدة إعلان.",
         "",
         "📋 المهام المتاحة:",
@@ -390,15 +389,15 @@ async def tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def watch_ad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    ok, code, left, state = store.watch_ad(update.effective_user.id)
+    ok, code, watched, state = store.watch_ad(update.effective_user.id)
     if ok:
         text = (
             f"📺 انضافت {coins(store.ad_reward)} عن الإعلان.\n"
             f"رصيدك: {coins(state.balance)}\n"
-            f"باقي إعلانات اليوم: {left} من {store.ad_daily_limit}"
+            f"شاهدت اليوم: {watched} إعلان (الإعلانات بلا حد)"
         )
     else:
-        text = f"خلّصت إعلانات اليوم ({store.ad_daily_limit} إعلان). ارجع بكرا."
+        text = "تم حظر حسابك."
     await reply(update, text)
 
 

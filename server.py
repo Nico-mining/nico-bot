@@ -116,7 +116,6 @@ ERROR_MESSAGES = {
     "no_session": "ما عندك جلسة تعدين. ابدأ التعدين أولًا.",
     "not_ready": "لسا ما انتهت جلسة التعدين، ارجع بعد اكتمال 24 ساعة.",
     "too_soon": "أخدت مكافأة اليوم أصلًا، ارجع بعد 24 ساعة.",
-    "daily_limit": "خلّصت إعلانات اليوم، ارجع بكرا.",
     "no_task": "ما لقينا هالمهمة.",
     "no_channel_url": "رابط القناة غير مضبوط حاليًا، حاول بعد قليل.",
     "already_done": "عملت هالمهمة من قبل.",
@@ -168,7 +167,6 @@ def build_store() -> MiningStore:
         level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
         level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 10),
         level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 1),
-        ad_daily_limit=int(env_float("AD_DAILY_LIMIT", 150)),
         ad_reward=env_float("AD_REWARD", 0.05),
         daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
         channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
@@ -390,9 +388,7 @@ def create_app(
             },
             "ads": {
                 "watched_today": watched,
-                "daily_limit": store.ad_daily_limit,
                 "reward": store.ad_reward,
-                "left_today": max(0, store.ad_daily_limit - watched),
             },
             "daily": {
                 "streak": s.daily_streak,
@@ -620,14 +616,14 @@ def create_app(
     def api_ad():
         """يسجّل مشاهدة إعلان بعد نجاح AdsGram في الواجهة ويضيف المكافأة.
 
-        ملاحظة: التحقق من جهة الخادم عبر AdsGram Reward URL خطوة لاحقة؛
-        هنا نفرض الحد اليومي فقط، كما في منطق البوت الحالي.
+        ملاحظة: التحقق من جهة الخادم عبر AdsGram Reward URL خطوة لاحقة.
+        الإعلانات بلا حد يومي.
         """
         uid, err = auth_or_error()
         if err is not None:
             return err
-        ok, code, left, _ = store.watch_ad(uid)
-        return result_response(ok, code, uid, ads_left=left, reward=store.ad_reward if ok else 0)
+        ok, code, watched, _ = store.watch_ad(uid)
+        return result_response(ok, code, uid, ads_watched=watched, reward=store.ad_reward if ok else 0)
 
     @app.post("/api/task/complete")
     def api_task_complete():
