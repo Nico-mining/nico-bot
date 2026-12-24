@@ -1158,9 +1158,10 @@ def create_app(
             logger.warning("sendMessage failed: %s", exc)
 
     def notify_referrer_friend_verified(friend_id: int):
-        """يرسل للداعي رسالة توثيق صديقه مع تفاصيل حساب الداعي.
+        """Send the inviter the English friend-verified bot-chat message.
 
-        فشل الإرسال (مثلًا الداعي لم يفتح البوت بعد) لا يكسر التوثيق.
+        Includes only the friend's name plus the inviter's account
+        details. A send failure never breaks verification.
         """
         try:
             friend = store.get_user(friend_id)
@@ -1169,7 +1170,10 @@ def create_app(
             send_telegram(
                 friend.referred_by,
                 friend_verified_message(
-                    store, friend.referred_by, friend.referral_bonus_paid
+                    store,
+                    friend.referred_by,
+                    friend.referral_bonus_paid,
+                    friend_name=friend.first_name,
                 ),
                 with_app_button=True,
             )

@@ -233,6 +233,7 @@ class UserState:
     is_banned: bool = False
     is_flagged: bool = False
     flag_reason: str | None = None
+    first_name: str | None = None
 
     @property
     def verified(self) -> bool:
@@ -787,6 +788,7 @@ class MiningStore:
             is_banned=bool(row["is_banned"]) if "is_banned" in row.keys() else False,
             is_flagged=bool(row["is_flagged"]) if "is_flagged" in row.keys() else False,
             flag_reason=row["flag_reason"] if "flag_reason" in row.keys() else None,
+            first_name=row["first_name"] if "first_name" in row.keys() else None,
         )
 
     @staticmethod
@@ -2004,36 +2006,46 @@ def format_duration_en(seconds: float) -> str:
 
 
 def friend_verified_message(
-    store: MiningStore, inviter_id: int, bonus_paid: bool
+    store: MiningStore,
+    inviter_id: int,
+    bonus_paid: bool,
+    friend_name: str | None = None,
 ) -> str:
-    """رسالة للداعي عند توثيق صديقه، مع تفاصيل حساب الداعي كاملة.
+    """English bot-chat message for the inviter when their friend verifies.
 
-    تُبنى بعد تطبيق التوثيق حتى تعكس الأرقام النهائية: المستوى،
-    مكافأة التعدين، الرصيد، الإحالات الموثقة، ولفّات العجلة.
+    Built after verification is applied so it shows the final account
+    details: level, mining reward, balance, verified referrals, and
+    extra wheel spins. Only the friend's name is shown, never username.
     """
+    name = str(friend_name or "").strip()
+    headline = (
+        f"🎉 Your friend {name} has verified their account!"
+        if name
+        else "🎉 Your friend has verified their account!"
+    )
     inviter = store.get_user(inviter_id)
-    tier_name, tier_icon = store.tier_for_level(inviter.level)
+    tier_name, tier_icon = store.tier_for_level_en(inviter.level)
     stats = store.referral_stats(inviter_id)
     if bonus_paid:
         bonus_line = (
-            f"🎡 مكافأة الإحالة: +{store.referral_wheel_spins} "
-            "لفّة عجلة حظ إضافية"
+            f"🎡 Referral bonus: +{store.referral_wheel_spins} "
+            "extra wheel spins"
         )
     else:
         bonus_line = (
-            "🎡 مكافأة الإحالة مجمّدة مؤقتًا لمراجعة الإدارة "
-            "بسبب اشتباه بإحالات وهمية"
+            "🎡 Referral bonus is temporarily frozen for admin review "
+            "due to suspected fake referrals"
         )
     return (
-        "🎉 صديقك قام بتوثيق حسابه!\n\n"
-        "تفاصيل حسابك:\n"
-        f"📈 المستوى: {inviter.level} من {store.max_level} "
+        f"{headline}\n\n"
+        "Your account details:\n"
+        f"📈 Level: {inviter.level} of {store.max_level} "
         f"({tier_icon} {tier_name})\n"
-        f"⛏️ مكافأة التعدين: "
+        f"⛏️ Mining reward: "
         f"{format_amount(store.reward_for_level(inviter.level))} NIC "
-        "كل 24 ساعة\n"
-        f"💰 الرصيد: {format_amount(inviter.balance)} NIC\n"
-        f"👥 الإحالات الموثقة: {stats['verified_referrals']}\n"
-        f"🎡 لفّات العجلة الإضافية: {inviter.wheel_spins}\n"
+        "every 24 hours\n"
+        f"💰 Balance: {format_amount(inviter.balance)} NIC\n"
+        f"👥 Verified referrals: {stats['verified_referrals']}\n"
+        f"🎡 Extra wheel spins: {inviter.wheel_spins}\n"
         f"{bonus_line}"
     )

@@ -136,7 +136,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             referred_by = int(context.args[0][4:])
         except ValueError:
             referred_by = None
-    state = store.ensure_user(user.id, referred_by=referred_by)
+    state = store.ensure_user(
+        user.id, referred_by=referred_by, first_name=user.first_name
+    )
     await reply(
         update,
         f"Welcome {user.first_name} 👋\n\n"
@@ -641,7 +643,7 @@ async def admin_approve_payment(update: Update, context: ContextTypes.DEFAULT_TY
     )
     ok, code = store.approve_payment(payment_id)
     if ok and payment is not None and payment["purpose"] == "verify":
-        # إشعار الداعي فور اعتماد توثيق صديقه، مع تفاصيل حساب الداعي.
+        # English friend-verified notice: friend's name only + account details.
         try:
             friend = store.get_user(payment["telegram_id"])
             if friend.referred_by:
@@ -650,6 +652,7 @@ async def admin_approve_payment(update: Update, context: ContextTypes.DEFAULT_TY
                     text=friend_verified_message(
                         store, friend.referred_by,
                         friend.referral_bonus_paid,
+                        friend_name=friend.first_name,
                     ),
                 )
         except Exception as exc:  # فشل الإشعار لا يكسر الاعتماد
