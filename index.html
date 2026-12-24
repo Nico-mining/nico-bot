@@ -545,7 +545,7 @@
         <div class="up-ico"><svg><use href="#i-bolt"/></svg></div>
         <div class="up-info">
           <div class="t">سرعة التعدين</div>
-          <div class="s" id="upCurrentSub">🥉 برونز · المستوى 1 · كل مستوى إضافي +2.5 NIC</div>
+          <div class="s" id="upCurrentSub">🥉 برونز · المستوى 1 · كل مستوى إضافي +2 NIC</div>
         </div>
         <div class="up-val"><div class="v num ltr" id="upCurrentVal">10 <small>NIC / 24h</small></div><span class="tag cur">مستواك الحالي</span></div>
       </div>
@@ -555,9 +555,9 @@
           <div class="t" id="upNextTitle">الترقية إلى المستوى 2</div>
           <div class="s" id="upNextSub">وثّق محفظتك أولاً، بعدين رقِّ بـ NIC أو فورياً بـ TON</div>
         </div>
-        <div class="up-val"><div class="v num ltr" id="upNextVal">10 <small>NIC / 24h</small></div>
+        <div class="up-val"><div class="v num ltr" id="upNextVal">12 <small>NIC / 24h</small></div>
           <div class="up-actions">
-            <button class="btn-up coins" id="btnUpgradeCoins" type="button">ترقية بـ <span class="num ltr" id="upNextCoinPrice">10 NIC</span></button>
+            <button class="btn-up coins" id="btnUpgradeCoins" type="button">ترقية بـ <span class="num ltr" id="upNextCoinPrice">12 NIC</span></button>
             <button class="btn-up" id="btnUpgrade" type="button">فوري · <span class="num ltr" id="upNextPrice">1 TON</span></button>
           </div></div>
       </div>
@@ -584,9 +584,9 @@
         <div class="up-ico gold"><svg><use href="#i-crown"/></svg></div>
         <div class="up-info">
           <div class="t">💎 المستوى الأقصى 100 · ألماس</div>
-          <div class="s">بـ NIC من <span class="num ltr">10</span> حتى <span class="num ltr">108</span> (+1 كل ترقية)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">99</span> (+1 كل ترقية)</div>
+          <div class="s">بـ NIC من <span class="num ltr">12</span> حتى <span class="num ltr">208</span> (+2 كل ترقية، بسعر مكافأة المستوى نفسه)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">99</span> (+1 كل ترقية)</div>
         </div>
-        <div class="up-val"><div class="v num ltr">257.5 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
+        <div class="up-val"><div class="v num ltr">208 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
       </div>
       <button class="levels-toggle" id="btnLevels" type="button" aria-expanded="false">عرض كل المستويات 1 – 100</button>
       <div class="levels-list" id="levelsList" hidden>
@@ -844,12 +844,12 @@
   };
   function $(id){ return document.getElementById(id); }
   function fmt(n){ var r = Math.round(Number(n) * 1000000) / 1000000; return r.toLocaleString("en-US", {maximumFractionDigits: 6}); }
-  function rewardFor(level){ return 10 + (level-1)*2.5; }
+  function rewardFor(level){ return 10 + (level-1)*2; }
   var TIERS=[{name:"برونز",icon:"🥉",color:"#e09a5a"},{name:"فضة",icon:"🥈",color:"#d7dde8"},{name:"ذهب",icon:"🥇",color:"#ffd94d"},{name:"بلاتين",icon:"💠",color:"#7ee8fa"},{name:"ألماس",icon:"💎",color:"#b9f2ff"}];
   function tierFor(level){ return TIERS[Math.min(4, Math.floor((level-1)/20))]; }
   function priceFor(level){ return level; } // level 1->2 costs 1 TON, +1 TON each upgrade, level 99->100 costs 99 TON
-  function coinPriceFor(level){ return 10 + 1 * (level-1); } // level 1->2 costs 10 NIC, +1 per upgrade, 99->100 costs 108 NIC
-  function coinPriceTo(from, target){ return coinPriceFor(target-1); } // target level price only: level 10 = 18 NIC, 100 = 108 NIC
+  function coinPriceFor(level){ return rewardFor(level+1); } // NIC price = next level daily reward: 1->2 costs 12 NIC, 99->100 costs 208 NIC
+  function coinPriceTo(from, target){ return rewardFor(target); } // target level price only = its daily reward: level 10 = 28 NIC, 100 = 208 NIC
   function tonPriceTo(from, target){ return priceFor(target-1); } // target level price only: level 10 = 9 TON, 100 = 99 TON
   function selectedTarget(){
     var el = $("targetLevelInput");
@@ -1253,7 +1253,7 @@
     $("chipReward").textContent = fmt(r) + " NIC";
     $("balanceReward").textContent = fmt(r) + " NIC";
     $("statReward").innerHTML = fmt(r) + " <small>NIC</small>";
-    $("upCurrentSub").textContent = tier.icon + " " + tier.name + " · المستوى " + state.level + " · كل مستوى إضافي +2.5 NIC";
+    $("upCurrentSub").textContent = tier.icon + " " + tier.name + " · المستوى " + state.level + " · كل مستوى إضافي +2 NIC";
     $("upCurrentVal").innerHTML = fmt(r) + " <small>NIC / 24h</small>";
     if(state.level >= 100){
       $("upNextTitle").textContent = "وصلت إلى المستوى الأقصى";

@@ -2,16 +2,20 @@
 
 Rules implemented from the owner's spec:
 - Mining session: 24 hours. Reward by level: level 1 = 10 coins,
-  +2.5 coins per extra level (level 2 = 12.5), up to level 100 (257.5). Tiers every 20 levels: bronze, silver, gold, platinum, diamond.
+  +2 coins per extra level (level 2 = 12, level 10 = 28), up to
+  level 100 (208). Tiers every 20 levels: bronze, silver, gold,
+  platinum, diamond.
 - Wallet verification costs 0.06 TON and pays a one-time 1-coin bonus.
   Only verified users can withdraw or upgrade their level,
   and a referral bonus (2 lucky-wheel spins) is paid only when the friend verifies.
 - Ads: unlimited ads (no daily cap), 0.05 coin per ad.
 - Minimum withdrawal: 30 coins, verified users only.
 - Daily login reward, lucky wheel, and ad tasks.
-- Level upgrades have two paths: pay with earned coins (10 coins for
-  level 1 -> 2, +1 per upgrade, up to 108 for 99 -> 100), or pay
-  instantly with TON (1 TON for the first upgrade up to 99 TON for the last).
+- Level upgrades have two paths: pay with earned coins at the target
+  level's own daily reward (12 coins for level 1 -> 2, 28 for level 10,
+  up to 208 for 99 -> 100; buying a target level charges that level
+  only), or pay instantly with TON (target level - 1: 9 TON for
+  level 10, up to 99 TON for level 100).
 
 Verification payments are auto-verified on-chain by server.py (sender,
 recipient, amount and memo/transaction hash via a public TON API) and
@@ -228,7 +232,7 @@ class MiningStore:
         database_url: str | None = None,
         session_hours: float = 24.0,
         base_reward: float = 10.0,
-        level_reward_step: float = 2.5,
+        level_reward_step: float = 2.0,
         max_level: int = 100,
         referral_wheel_spins: int = 2,
         min_withdrawal: float = 30.0,
@@ -236,8 +240,8 @@ class MiningStore:
         verification_reward: float = 1.0,
         level_price_start_ton: float = 1.0,
         level_price_max_ton: float = 99.0,
-        level_upgrade_coin_base: float = 10.0,
-        level_upgrade_coin_step: float = 1.0,
+        level_upgrade_coin_base: float = 12.0,
+        level_upgrade_coin_step: float = 2.0,
         ad_reward: float = 0.05,
         ad_spin_every: int = 5,
         daily_login_reward: float = 0.1,
@@ -580,10 +584,14 @@ class MiningStore:
         return round(self.level_price_start_ton + (current_level - 1) * step, 4)
 
     def coin_price_for_next_level(self, current_level: int) -> float | None:
-        """Coin (NIC) price to upgrade: 10 for 1->2, +1 each upgrade, 108 for 99->100."""
+        """Coin (NIC) price to upgrade: the next level's daily reward.
+
+        Level 1 -> 2 costs 12 NIC, level 10 costs 28 NIC, and
+        99 -> 100 costs 208 NIC.
+        """
         if current_level >= self.max_level:
             return None
-        return self.level_upgrade_coin_base + self.level_upgrade_coin_step * (current_level - 1)
+        return round(self.reward_for_level(current_level + 1), 6)
 
     def valid_target_level(self, current_level: int, target_level) -> bool:
         return (
@@ -592,10 +600,10 @@ class MiningStore:
         )
 
     def coin_price_to_level(self, current_level: int, target_level: int) -> float | None:
-        """سعر المستوى الهدف نفسه فقط بـNIC: الهدف + 8 (10 = 18، 100 = 108)."""
+        """سعر المستوى الهدف نفسه فقط بـNIC = مكافأته اليومية (10 = 28، 100 = 208)."""
         if not self.valid_target_level(current_level, target_level):
             return None
-        return round(self.coin_price_for_next_level(target_level - 1), 6)
+        return round(self.reward_for_level(target_level), 6)
 
     def ton_price_to_level(self, current_level: int, target_level: int) -> float | None:
         """سعر المستوى الهدف نفسه فقط بـTON: الهدف - 1 (10 = 9، 100 = 99)."""

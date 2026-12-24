@@ -44,8 +44,8 @@ store = MiningStore(
     db_path=os.environ.get("DB_PATH", "mining.db"),
     database_url=os.environ.get("DATABASE_URL") or None,
     session_hours=env_float("SESSION_HOURS", 24),
-    base_reward=env_float("BASE_REWARD", 10),
-    level_reward_step=env_float("LEVEL_REWARD_STEP", 2.5),
+    base_reward=10,
+    level_reward_step=2,
     max_level=int(env_float("MAX_LEVEL", 100)),
     referral_wheel_spins=int(env_float("REFERRAL_WHEEL_SPINS", 2)),
     min_withdrawal=env_float("MIN_WITHDRAWAL", 30),
@@ -53,8 +53,6 @@ store = MiningStore(
     verification_reward=env_float("VERIFICATION_REWARD", 1),
     level_price_start_ton=env_float("LEVEL_PRICE_START_TON", 1),
     level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
-    level_upgrade_coin_base=env_float("LEVEL_UPGRADE_COIN_BASE", 10),
-    level_upgrade_coin_step=env_float("LEVEL_UPGRADE_COIN_STEP", 1),
     ad_reward=env_float("AD_REWARD", 0.05),
     daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
     channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
@@ -209,7 +207,7 @@ async def level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         lines.append(
             f"⬆️ ترقية بعملاتك: {coins(coin_price)} "
             f"(رصيدك {coins(state.balance)}) — ابعت /upgrade_coins\n"
-            "أو اشترِ مستوى معيّن دفعة وحدة بسعر المستوى نفسه فقط، مثال المستوى 10 بـ18 NIC: /upgrade_coins 10"
+            "أو اشترِ مستوى معيّن دفعة وحدة بسعر المستوى نفسه فقط، مثال المستوى 10 بـ28 NIC: /upgrade_coins 10"
         )
         lines.append(f"⚡ ترقية فورية بالدفع: {ton(price)}")
         if not state.verified:
