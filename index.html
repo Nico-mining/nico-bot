@@ -8,6 +8,7 @@
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
@@ -284,6 +285,13 @@
   .verify-copy-row{display:flex;gap:9px;margin-top:8px}
   .verify-copy-row .url{flex:1;min-width:0;direction:ltr;text-align:left;background:rgba(5,4,2,.85);border:1px dashed rgba(245,215,110,.6);
     border-radius:14px;padding:12px 11px;font-size:12px;color:#f9e29c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center}
+  .ton-connect-row{display:flex;align-items:center;gap:9px;margin-top:15px}
+  .btn-ton-connect{flex:1;border:1px solid rgba(249,226,156,.85);border-radius:16px;padding:13px;color:var(--ink);font-size:16px;font-weight:900;background:var(--grad);box-shadow:0 10px 26px rgba(212,175,55,.45);display:flex;align-items:center;justify-content:center;gap:9px}
+  .btn-ton-connect svg{width:20px;height:20px}
+  .btn-ton-disconnect{flex:none;border:1px solid rgba(245,215,110,.6);border-radius:16px;padding:13px 16px;color:#f9e29c;font-size:14px;font-weight:900;background:rgba(212,175,55,.10)}
+  .ton-connected{flex:1;min-width:0;display:flex;align-items:center;gap:9px;border:1px solid rgba(245,215,110,.6);border-radius:16px;padding:12px 14px;background:rgba(212,175,55,.10);font-weight:800}
+  .ton-connected .addr{direction:ltr;unicode-bidi:embed;color:#f9e29c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ton-connected[hidden],.btn-ton-disconnect[hidden],.btn-ton-connect[hidden]{display:none}
   .verify-label{display:block;font-size:13px;font-weight:800;color:var(--mut);margin:14px 0 0}
   .shield{width:56px;height:56px;flex:none;border-radius:18px;display:grid;place-items:center;color:#e8b04b;
     background:rgba(184,134,11,.13);border:1px solid rgba(232,176,75,.55);box-shadow:0 0 16px rgba(184,134,11,.3)}
@@ -651,6 +659,11 @@
           <div class="t" id="verifyTitle">المحفظة غير موثّقة</div>
           <div class="s" id="verifySub">التوثيق بـ <span class="num ltr">0.06 TON</span> · مكافأة توثيق <span class="num ltr">1 NIC</span></div>
         </div>
+      </div>
+      <div class="ton-connect-row">
+        <button class="btn-ton-connect" id="btnTonConnect" type="button"><svg><use href="#i-wallet"/></svg>ربط المحفظة</button>
+        <div class="ton-connected" id="tonConnected" hidden><span>المحفظة مربوطة</span><span class="addr" id="tonConnectedAddr">—</span></div>
+        <button class="btn-ton-disconnect" id="btnTonDisconnect" type="button" hidden>فصل</button>
       </div>
       <button class="btn-wide" id="btnVerify" type="button"><svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span></button>
       <div class="verify-form" id="verifyForm" hidden>
@@ -1561,6 +1574,62 @@
       btn.disabled = false;
     }
   }
+
+  /* ---------- TON Connect: ربط محفظة المستخدم ---------- */
+  function crc16Ton(bytes){
+    var crc = 0;
+    for(var i=0;i<bytes.length;i++){
+      crc ^= bytes[i] << 8;
+      for(var j=0;j<8;j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+    return crc;
+  }
+  function rawToFriendlyTon(raw){
+    if(!raw) return "";
+    if(!/^-?\d+:[0-9a-fA-F]{64}$/.test(raw)) return raw; /* عنوان ودود أصلاً */
+    var parts = raw.split(":"), wc = parseInt(parts[0],10), hex = parts[1];
+    var bytes = [0x51, wc & 0xff]; /* غير قابل للارتداد (UQ) على الشبكة الرئيسية */
+    for(var i=0;i<64;i+=2) bytes.push(parseInt(hex.substr(i,2),16));
+    var crc = crc16Ton(bytes);
+    bytes.push((crc >> 8) & 0xff, crc & 0xff);
+    var bin = "";
+    for(var k=0;k<bytes.length;k++) bin += String.fromCharCode(bytes[k]);
+    return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_");
+  }
+  function shortTonAddress(addr){
+    return addr && addr.length > 14 ? addr.slice(0,6) + "…" + addr.slice(-6) : (addr || "—");
+  }
+  var tonConnectUI = null;
+  function renderTonConnect(wallet){
+    var connected = !!(wallet && wallet.account && wallet.account.address);
+    $("btnTonConnect").hidden = connected;
+    $("tonConnected").hidden = !connected;
+    $("btnTonDisconnect").hidden = !connected;
+    if(connected){
+      var friendly = rawToFriendlyTon(wallet.account.address);
+      $("tonConnectedAddr").textContent = shortTonAddress(friendly);
+      $("tonConnectedAddr").title = friendly;
+      $("verifyWallet").value = friendly;
+    }
+  }
+  try{
+    if(window.TON_CONNECT_UI && window.TON_CONNECT_UI.TonConnectUI){
+      tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
+        manifestUrl: "https://nico-mining.github.io/nico-bot/tonconnect-manifest.json"
+      });
+      tonConnectUI.onStatusChange(renderTonConnect);
+      if(tonConnectUI.wallet) renderTonConnect(tonConnectUI.wallet);
+    }
+  }catch(e){ tonConnectUI = null; }
+  $("btnTonConnect").addEventListener("click", function(){
+    if(!tonConnectUI){ toast("ربط المحفظة غير متاح الآن، أدخل عنوانك يدوياً."); return; }
+    tonConnectUI.openModal().catch(function(){ toast("تعذّر فتح ربط المحفظة، أدخل عنوانك يدوياً."); });
+  });
+  $("btnTonDisconnect").addEventListener("click", function(){
+    if(tonConnectUI) tonConnectUI.disconnect().catch(function(){});
+    renderTonConnect(null);
+    toast("انفصل ربط المحفظة.");
+  });
   function copyText(text, doneMsg){
     function done(){ toast(doneMsg); }
     if(navigator.clipboard && navigator.clipboard.writeText){
