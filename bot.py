@@ -369,7 +369,7 @@ async def tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     watched = store.ads_watched_today(user_id)
     lines = [
         "📺 الإعلانات: "
-        f"شاهدت {watched} اليوم (بلا حد)، "
+        f"شاهدت {watched} اليوم، "
         f"كل إعلان {coins(store.ad_reward)} — ابعت /watch_ad بعد مشاهدة إعلان.",
         "",
         "📋 المهام المتاحة:",
@@ -394,7 +394,7 @@ async def watch_ad(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         text = (
             f"📺 انضافت {coins(store.ad_reward)} عن الإعلان.\n"
             f"رصيدك: {coins(state.balance)}\n"
-            f"شاهدت اليوم: {watched} إعلان (الإعلانات بلا حد)"
+            f"شاهدت اليوم: {watched} إعلان"
         )
     else:
         text = "تم حظر حسابك."

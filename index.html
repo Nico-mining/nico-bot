@@ -533,7 +533,7 @@
   <!-- ================= TASKS ================= -->
   <section class="screen" id="screen-tasks" aria-label="المهام">
     <h2 class="screen-title">المهام والمكافآت</h2>
-    <p class="screen-sub">مكافآت إضافية بجانب جلسة التعدين: دخول يومي، عجلة حظ، وإعلانات بلا حد كل إعلان بـ 0.05 NIC.</p>
+    <p class="screen-sub">مكافآت إضافية بجانب جلسة التعدين: دخول يومي، عجلة حظ، وإعلانات كل إعلان بـ 0.05 NIC.</p>
 
     <div class="card task">
       <div class="up-ico"><svg><use href="#i-cal"/></svg></div>
@@ -581,22 +581,22 @@
       <p class="no-tap" id="wheelSub">لفّتك اليومية متاحة الآن · ولفّاتك الإضافية المتبقية 0</p>
     </div>
 
-    <div class="sec-head"><h2>الإعلانات</h2><span>بلا حد · كل إعلان 0.05 NIC</span></div>
+    <div class="sec-head"><h2>الإعلانات</h2><span>كل إعلان 0.05 NIC</span></div>
     <div class="card">
       <div class="mine-head">
         <h2>شاهد واربح</h2>
-        <span class="mine-status on" id="adsStatus">متاح · بلا حد</span>
+        <span class="mine-status on" id="adsStatus">متاح</span>
       </div>
       <div style="text-align:center;margin-top:10px">
         <div class="ads-count num ltr"><span id="adsWatched">0</span></div>
-        <p class="hint">إعلاناً شاهدته اليوم · كل إعلان يمنحك <b class="num ltr">+0.05 NIC</b>، والإعلانات بلا عدد معين</p>
+        <p class="hint">إعلاناً شاهدته اليوم · كل إعلان يمنحك <b class="num ltr">+0.05 NIC</b></p>
       </div>
       <div class="mine-meta">
         <span id="adsEarned">ربحت من الإعلانات اليوم: <b class="num ltr">0 NIC</b></span>
-        <span id="adsRemaining">الإعلانات مفتوحة بلا حد</span>
+        <span id="adsRemaining">الإعلانات متاحة الآن</span>
       </div>
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +0.05 NIC</span></button>
-      <p class="no-tap">شاهد الإعلان حتى النهاية لتحصل على 0.05 NIC. ما في حد لعدد الإعلانات.</p>
+      <p class="no-tap">شاهد الإعلان حتى النهاية لتحصل على 0.05 NIC.</p>
     </div>
   </section>
 
@@ -1429,16 +1429,16 @@
     }
   }
 
-  /* ---------- ads: unlimited, 0.05 NIC each ---------- */
+  /* ---------- ads: 0.05 NIC each ---------- */
   function renderAds(){
     $("adsWatched").textContent = state.adsWatched;
     $("adsEarned").innerHTML = 'ربحت من الإعلانات اليوم: <b class="num ltr">' + fmt(state.adsWatched * 0.05) + ' NIC</b>';
-    $("adsRemaining").textContent = "الإعلانات مفتوحة بلا حد";
+    $("adsRemaining").textContent = "الإعلانات متاحة الآن";
     var btn = $("btnWatchAd");
     if(!state.adsWatching){
       btn.disabled = false;
       $("btnWatchAdText").textContent = "مشاهدة إعلان · +0.05 NIC";
-      $("adsStatus").textContent = "متاح · بلا حد";
+      $("adsStatus").textContent = "متاح";
       $("adsStatus").className = "mine-status on";
     }
   }
