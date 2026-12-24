@@ -270,6 +270,12 @@
 
   /* ---------- wallet / friends ---------- */
   .verify-state{display:flex;align-items:center;gap:13px}
+  .verify-form{margin-top:6px}
+  .verify-form .field input{font-size:13px;direction:ltr;text-align:left}
+  .verify-copy-row{display:flex;gap:9px;margin-top:8px}
+  .verify-copy-row .url{flex:1;min-width:0;direction:ltr;text-align:left;background:rgba(5,4,2,.85);border:1px dashed rgba(245,215,110,.6);
+    border-radius:14px;padding:12px 11px;font-size:12px;color:#f9e29c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center}
+  .verify-label{display:block;font-size:13px;font-weight:800;color:var(--mut);margin:14px 0 0}
   .shield{width:56px;height:56px;flex:none;border-radius:18px;display:grid;place-items:center;color:#e8b04b;
     background:rgba(184,134,11,.13);border:1px solid rgba(232,176,75,.55);box-shadow:0 0 16px rgba(184,134,11,.3)}
   .shield.ok{color:var(--ink);background:radial-gradient(circle at 34% 28%,#f9e29c,#d4af37 60%,#8a6d1f);border-color:rgba(249,226,156,.9);box-shadow:0 0 18px rgba(212,175,55,.6)}
@@ -638,7 +644,23 @@
         </div>
       </div>
       <button class="btn-wide" id="btnVerify" type="button"><svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span></button>
-      <p class="no-tap">في هذا النموذج التوثيق محاكاة فقط، ولا يُطلب أي دفع حقيقي.</p>
+      <div class="verify-form" id="verifyForm" hidden>
+        <div class="gate-note"><svg><use href="#i-shield"/></svg><span>أرسل <b class="num ltr">0.06 TON</b> من محفظتك إلى عنوان الاستلام، واكتب التعليق كما هو، ثم أدخل عنوان محفظتك واضغط إرسال التوثيق. التوثيق تلقائي فور تأكد الدفعة على الشبكة، ومكافأته <b class="num ltr">1 NIC</b>.</span></div>
+        <span class="verify-label">عنوان استلام التوثيق</span>
+        <div class="verify-copy-row"><span class="url" id="ownerWallet">—</span><button class="btn-copy" id="btnCopyOwnerWallet" type="button">نسخ</button></div>
+        <span class="verify-label">التعليق (المذكرة) مع الدفعة</span>
+        <div class="verify-copy-row"><span class="url" id="verifyMemo">—</span><button class="btn-copy" id="btnCopyMemo" type="button">نسخ</button></div>
+        <div class="field">
+          <label for="verifyWallet">عنوان محفظتك التي أرسلت منها</label>
+          <input id="verifyWallet" type="text" autocomplete="off" spellcheck="false" placeholder="UQ... أو EQ...">
+        </div>
+        <div class="field">
+          <label for="verifyTxHash">رقم المعاملة (اختياري إذا كتبت التعليق)</label>
+          <input id="verifyTxHash" type="text" autocomplete="off" spellcheck="false" placeholder="هاش المعاملة">
+        </div>
+        <button class="btn-wide" id="btnVerifySubmit" type="button"><svg><use href="#i-shield"/></svg>إرسال التوثيق</button>
+      </div>
+      <p class="no-tap" id="verifyNote">في هذا النموذج التوثيق محاكاة فقط، ولا يُطلب أي دفع حقيقي.</p>
     </div>
 
     <div class="card">
@@ -1023,7 +1045,13 @@
         }
       }
     }
+    if(s.prices){
+      if(s.prices.owner_wallet) $("ownerWallet").textContent = s.prices.owner_wallet;
+      if(s.prices.verification_memo) $("verifyMemo").textContent = s.prices.verification_memo;
+    }
+    $("verifyNote").textContent = "التوثيق تلقائي: أرسل 0.06 TON مع التعليق، ثم أدخل محفظتك واضغط إرسال التوثيق.";
     if(state.verified){
+      $("verifyForm").hidden = true;
       $("shieldBox").classList.add("ok");
       $("verifyTitle").textContent = "المحفظة موثّقة";
       $("verifySub").textContent = "حسابك موثّق · السحب والترقيات والإحالات مفتوحة";
@@ -1519,9 +1547,39 @@
       btn.disabled = false;
     }
   }
+  function copyText(text, doneMsg){
+    function done(){ toast(doneMsg); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ toast(text); });
+    } else { toast(text); }
+  }
+  $("btnCopyOwnerWallet").addEventListener("click", function(){
+    copyText($("ownerWallet").textContent.trim(), "نُسخ عنوان الاستلام.");
+  });
+  $("btnCopyMemo").addEventListener("click", function(){
+    copyText($("verifyMemo").textContent.trim(), "نُسخ التعليق.");
+  });
+  $("btnVerifySubmit").addEventListener("click", function(){
+    var wallet = $("verifyWallet").value.trim();
+    var txHash = $("verifyTxHash").value.trim();
+    if(!wallet){ toast("أدخل عنوان محفظتك التي أرسلت منها."); return; }
+    var btn = this;
+    btn.disabled = true; btn.textContent = "جارٍ التحقق من الدفعة…";
+    apiPost("/api/verify", {wallet: wallet, tx_hash: txHash}, function(){
+      toast("تم توثيق محفظتك وربحت مكافأة التوثيق: +1 NIC");
+    }).then(function(){
+      btn.disabled = false;
+      btn.innerHTML = "إرسال التوثيق";
+    });
+  });
   $("btnVerify").addEventListener("click", function(){
     if(state.verified){ toast("محفظتك موثّقة بالفعل."); return; }
-    if(API_BASE){ toast("توثيق المحفظة يتم حاليًا من البوت بأمر /verify بعد دفع 0.06 TON."); return; }
+    if(API_BASE){
+      var form = $("verifyForm");
+      form.hidden = !form.hidden;
+      if(!form.hidden) form.scrollIntoView({behavior:"smooth", block:"center"});
+      return;
+    }
     openModal("توثيق المحفظة",
       "التوثيق بيعطيك مكافأة <b>1 NIC</b> فوراً، وبيفتح لك <b>السحب</b> و<b>ترقيات المستوى</b> و<b>مكافآت الإحالة</b>، ويمنع الإحالات الوهمية لأن كل محفظة ترتبط بحساب واحد فقط.<br>في هذا النموذج التوثيق محاكاة، ولا يُطلب أي دفع حقيقي.",
       "0.06 TON", "محاكاة التوثيق", function(){

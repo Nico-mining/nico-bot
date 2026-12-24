@@ -13,14 +13,17 @@ Rules implemented from the owner's spec:
   level 1 -> 2, +1 per upgrade, up to 108 for 99 -> 100), or pay
   instantly with TON (1 TON for the first upgrade up to 99 TON for the last).
 
-Payments are NOT auto-verified on-chain in this version: the user submits
-the wallet address + transaction hash, and an admin approves it after
-checking the transaction. Withdrawals are likewise manual requests.
+Verification payments are auto-verified on-chain by server.py (sender,
+recipient, amount and memo/transaction hash via a public TON API) and
+applied here atomically; the manual submit/approve path remains for the
+text bot. Withdrawals are manual requests.
 All amounts are configurable so the economics can be tuned without code.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import random
 import re
@@ -142,6 +145,55 @@ class _Connection:
                 self.rollback()
         finally:
             self.close()
+
+
+def _crc16_xmodem(data: bytes) -> int:
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return crc
+
+
+def normalize_ton_address(address: str | None) -> str | None:
+    """توحيد عنوان TON إلى الصيغة الخام ``workchain:hex`` أو None.
+
+    يقبل الصيغة الودودة (EQ/UQ/kQ/0Q، مع التحقق من CRC16) والصيغة
+    الخام، حتى لا تُستخدم المحفظة نفسها بصيغتين لحسابين مختلفين.
+    """
+    if not address:
+        return None
+    address = address.strip()
+    m = re.fullmatch(r"(-1|0):([0-9a-fA-F]{64})", address)
+    if m:
+        return f"{m.group(1)}:{m.group(2).lower()}"
+    if len(address) != 48:
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(address + "==")
+    except (binascii.Error, ValueError):
+        return None
+    if len(raw) != 36 or raw[0] not in (0x11, 0x51, 0x91, 0xD1):
+        return None
+    if _crc16_xmodem(raw[:34]) != int.from_bytes(raw[34:], "big"):
+        return None
+    workchain = raw[1] - 256 if raw[1] > 127 else raw[1]
+    return f"{workchain}:{raw[2:34].hex()}"
+
+
+def normalize_ton_hash(value: str | None) -> str | None:
+    """توحيد هاش معاملة/رسالة TON (hex أو base64) إلى hex صغير."""
+    if not value:
+        return None
+    value = value.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        return value.lower()
+    try:
+        raw = base64.b64decode(value, altchars=b"-_", validate=False)
+    except (binascii.Error, ValueError):
+        return None
+    return raw.hex() if len(raw) == 32 else None
 
 
 @dataclass
@@ -1166,12 +1218,149 @@ class MiningStore:
 
     # ---------- payments (verification & level upgrades) ----------
 
+    @staticmethod
+    def _wallet_used_by_other(conn, wallet: str, telegram_id: int) -> bool:
+        """هل المحفظة مربوطة بحساب آخر؟ المقارنة بالصيغة الموحدة."""
+        target = normalize_ton_address(wallet) or wallet
+        rows = conn.execute(
+            "SELECT verified_wallet FROM users"
+            " WHERE verified_wallet IS NOT NULL AND telegram_id != ?",
+            (telegram_id,),
+        ).fetchall()
+        return any(
+            (normalize_ton_address(r["verified_wallet"]) or r["verified_wallet"]) == target
+            for r in rows
+        )
+
+    def _flag_duplicate(self, conn, user, reason: str, now: float) -> None:
+        self._flag_user(conn, user["telegram_id"], reason, now)
+        if user["referred_by"]:
+            self._flag_user(
+                conn, user["referred_by"],
+                "صديق مدعو: " + reason, now,
+            )
+
+    def _apply_verification(self, conn, user, wallet: str, now: float) -> None:
+        """توثيق + مكافأة 1 NIC مرة واحدة + لفتا عجلة للداعي.
+
+        تُحجز مكافأة الإحالة (لا تُصرف ولا تُلغى) إذا كان الداعي
+        محظورًا/مشتبهًا أصلًا حتى تراجع الإدارة؛ إلغاء الاشتباه يصرفها.
+        الإحالات مفتوحة بلا حد عددي.
+        """
+        conn.execute(
+            "UPDATE users SET verified_wallet = ?, verified_at = ?,"
+            " balance = balance + ? WHERE telegram_id = ?",
+            (wallet, now, self.verification_reward, user["telegram_id"]),
+        )
+        if user["referred_by"] and not user["referral_bonus_paid"]:
+            referrer = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?",
+                (user["referred_by"],),
+            ).fetchone()
+            hold = bool(
+                referrer is not None and (
+                    self._row_banned(referrer)
+                    or ("is_flagged" in referrer.keys() and referrer["is_flagged"])
+                )
+            )
+            if not hold:
+                conn.execute(
+                    "UPDATE users SET wheel_spins = wheel_spins + ?"
+                    " WHERE telegram_id = ?",
+                    (self.referral_wheel_spins, user["referred_by"]),
+                )
+                conn.execute(
+                    "UPDATE users SET referral_bonus_paid = 1"
+                    " WHERE telegram_id = ?",
+                    (user["telegram_id"],),
+                )
+
+    def reject_wallet_reuse(
+        self, telegram_id: int, wallet: str, now: float | None = None
+    ) -> bool:
+        """True إن كانت المحفظة مربوطة بحساب آخر (مع تعليم الاشتباه)."""
+        now = time.time() if now is None else now
+        wallet = normalize_ton_address(wallet) or wallet.strip()
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row["verified_wallet"]:
+                return False
+            if not self._wallet_used_by_other(conn, wallet, telegram_id):
+                return False
+            self._flag_duplicate(
+                conn, row, "حاول توثيق محفظة مربوطة بحساب آخر", now)
+            return True
+
+    def auto_verify_wallet(
+        self, telegram_id: int, wallet: str, payment_key: str,
+        now: float | None = None,
+    ) -> tuple[bool, str, int | None]:
+        """تطبيق توثيق تحقق الخادم منه على الشبكة، ذريًا.
+
+        payment_key هو هاش رسالة TON الموحد (نفسه عند المرسل والمستلم)
+        فيمنع إعادة استخدام الدفعة نفسها بأي صيغة هاش. المحفظة تُحفظ
+        بصيغتها الخام الموحدة. المحفظة/الدفعة المكررة تعلّم الحساب
+        وداعيه كمشتبهين ولا تمنح أي مكافأة.
+        """
+        now = time.time() if now is None else now
+        wallet = normalize_ton_address(wallet) or wallet.strip()
+        payment_key = normalize_ton_hash(payment_key) or payment_key.strip()
+        self.ensure_user(telegram_id, now=now)
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if self._row_banned(row):
+                return False, "banned", None
+            if row["verified_wallet"]:
+                return False, "already_verified", None
+            if self._wallet_used_by_other(conn, wallet, telegram_id):
+                self._flag_duplicate(
+                    conn, row, "حاول توثيق محفظة مربوطة بحساب آخر", now)
+                return False, "wallet_used", None
+            existing = conn.execute(
+                "SELECT tx_hash FROM payments WHERE purpose = 'verify'"
+            ).fetchall()
+            if any(
+                (normalize_ton_hash(r["tx_hash"]) or r["tx_hash"]) == payment_key
+                for r in existing
+            ):
+                self._flag_duplicate(
+                    conn, row, "حاول استخدام دفعة توثيق مستخدمة من قبل", now)
+                return False, "tx_used", None
+            try:
+                cur = conn.execute(
+                    "INSERT INTO payments"
+                    " (telegram_id, purpose, amount_ton, wallet, tx_hash,"
+                    "  status, created_at, decided_at)"
+                    " VALUES (?, 'verify', ?, ?, ?, 'approved', ?, ?)",
+                    (telegram_id, self.verification_ton, wallet,
+                     payment_key, now, now),
+                )
+            except INTEGRITY_ERRORS:
+                referred_by = row["referred_by"]
+                conn.rollback()
+                with self._tx() as flag_conn:
+                    self._flag_user(
+                        flag_conn, telegram_id,
+                        "حاول استخدام دفعة توثيق مستخدمة من قبل", now)
+                    if referred_by:
+                        self._flag_user(
+                            flag_conn, referred_by,
+                            "صديق مدعو حاول استخدام دفعة توثيق مكررة", now)
+                return False, "tx_used", None
+            self._apply_verification(conn, row, wallet, now)
+            return True, "verified", int(cur.lastrowid)
+
     def submit_verification(
         self, telegram_id: int, wallet: str, tx_hash: str,
         now: float | None = None,
     ) -> tuple[bool, str, int | None]:
         now = time.time() if now is None else now
-        wallet = wallet.strip()
+        wallet = normalize_ton_address(wallet) or wallet.strip()
         tx_hash = tx_hash.strip()
         self.ensure_user(telegram_id, now=now)
         with self._tx() as conn:
@@ -1182,10 +1371,7 @@ class MiningStore:
                 return False, "banned", None
             if row["verified_wallet"]:
                 return False, "already_verified", None
-            used = conn.execute(
-                "SELECT telegram_id FROM users WHERE verified_wallet = ?", (wallet,)
-            ).fetchone()
-            if used:
+            if self._wallet_used_by_other(conn, wallet, telegram_id):
                 # محفظة واحدة لحسابين: إشارة قوية على إحالة وهمية.
                 # نعلّم الحساب الجديد وداعيه كمشتبهين لمراجعة الإدارة،
                 # ولا تُمنح أي مكافأة إحالة (التوثيق مرفوض أصلًا).
@@ -1279,59 +1465,14 @@ class MiningStore:
             if pay["purpose"] == "verify":
                 if user["verified_wallet"]:
                     return False, "already_verified"
-                used = conn.execute(
-                    "SELECT 1 FROM users WHERE verified_wallet = ? AND telegram_id != ?",
-                    (pay["wallet"], pay["telegram_id"]),
-                ).fetchone()
-                if used:
+                wallet = normalize_ton_address(pay["wallet"]) or pay["wallet"]
+                if self._wallet_used_by_other(conn, wallet, pay["telegram_id"]):
                     # محفظة مكررة عند الاعتماد: تعليم الحساب وداعيه،
                     # ولا توثيق ولا مكافأة إحالة.
-                    self._flag_user(
-                        conn, pay["telegram_id"],
-                        "محفظة التوثيق مربوطة بحساب آخر", now,
-                    )
-                    if user["referred_by"]:
-                        self._flag_user(
-                            conn, user["referred_by"],
-                            "صديق مدعو وثّق بمحفظة مربوطة بحساب آخر", now,
-                        )
+                    self._flag_duplicate(
+                        conn, user, "محفظة التوثيق مربوطة بحساب آخر", now)
                     return False, "wallet_used"
-                conn.execute(
-                    "UPDATE users SET verified_wallet = ?, verified_at = ?,"
-                    " balance = balance + ? WHERE telegram_id = ?",
-                    (pay["wallet"], now, self.verification_reward,
-                     pay["telegram_id"]),
-                )
-                # Referral bonus: only now, once the friend is verified.
-                # تُحجز المكافأة (لا تُصرف ولا تُلغى) إذا كان الداعي
-                # محظورًا/مشتبهًا أصلًا، حتى تراجع الإدارة؛
-                # إلغاء الاشتباه يصرف المحجوز. لا حد عددي للإحالات.
-                if user["referred_by"] and not user["referral_bonus_paid"]:
-                    referrer = conn.execute(
-                        "SELECT * FROM users WHERE telegram_id = ?",
-                        (user["referred_by"],),
-                    ).fetchone()
-                    # الإحالات مفتوحة بلا حد: لا حجز بسبب كثرة الإحالات.
-                    # تُحجز فقط إذا كان الداعي محظورًا/مشتبهًا أصلًا
-                    # (محفظة أو رقم معاملة مكرر).
-                    hold = bool(
-                        referrer is not None and (
-                            self._row_banned(referrer)
-                            or ("is_flagged" in referrer.keys()
-                                and referrer["is_flagged"])
-                        )
-                    )
-                    if not hold:
-                        conn.execute(
-                            "UPDATE users SET wheel_spins = wheel_spins + ?"
-                            " WHERE telegram_id = ?",
-                            (self.referral_wheel_spins, user["referred_by"]),
-                        )
-                        conn.execute(
-                            "UPDATE users SET referral_bonus_paid = 1"
-                            " WHERE telegram_id = ?",
-                            (pay["telegram_id"],),
-                        )
+                self._apply_verification(conn, user, wallet, now)
             elif pay["purpose"] == "level":
                 if user["level"] >= self.max_level:
                     return False, "max_level"

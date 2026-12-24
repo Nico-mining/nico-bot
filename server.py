@@ -17,15 +17,17 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
 import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode
 
 from flask import Flask, g, jsonify, request
 
@@ -36,7 +38,13 @@ try:  # اختياري: على الاستضافة تأتي المتغيرات م
 except ImportError:  # pragma: no cover
     pass
 
-from mining import MiningStore, format_amount, format_duration
+from mining import (
+    MiningStore,
+    format_amount,
+    format_duration,
+    normalize_ton_address,
+    normalize_ton_hash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +134,11 @@ ERROR_MESSAGES = {
     "already_verified": "محفظتك موثّقة أصلًا.",
     "wallet_used": "هالمحفظة مربوطة بحساب ثاني.",
     "tx_used": "رقم المعاملة هاد مستخدم من قبل.",
+    "invalid_wallet": "عنوان المحفظة غير صالح، انسخه كاملًا من محفظتك.",
+    "invalid_tx_hash": "رقم المعاملة غير صالح، انسخه كاملًا أو اتركه فارغًا إذا كتبت التعليق.",
+    "tx_not_found": "ما لقينا دفعة التوثيق بعد. تأكد أنك أرسلت 0.06 TON لمحفظة الاستلام وكتبت التعليق، وانتظر دقيقة ثم حاول مجددًا.",
+    "tx_mismatch": "لقينا معاملة لكنها لا تطابق شروط التوثيق (المبلغ أو التعليق أو المحفظة). راجع البيانات وحاول مجددًا.",
+    "ton_api_error": "خدمة التحقق من شبكة TON غير متاحة حاليًا، حاول بعد قليل.",
     "not_found": "الصفحة غير موجودة.",
     "server_error": "حدث خطأ في الخادم، حاول بعد قليل.",
 }
@@ -265,6 +278,181 @@ def register_telegram_webhook(
     return ok
 
 
+# ---------- التحقق التلقائي من دفعات TON على الشبكة ----------
+# محفظة استلام التوثيق العامة (عنوان عام، ليس سرًا)؛ تُتجاوز بمتغير
+# البيئة OWNER_TON_WALLET في Render عند تغيير المحفظة.
+DEFAULT_OWNER_TON_WALLET = "UQCwc5qxugOUIu5XGzxqgFSyGF_-24fFcs-aaEG4ibg663F_"
+
+# واجهة Toncenter العامة: تعمل دون مفتاح (حدّها طلب/ثانية تقريبًا)؛
+# مفتاح TONCENTER_API_KEY الاختياري يرفع الحد فقط.
+TONCENTER_API_BASE = "https://toncenter.com/api/v2"
+# أقدم دفعة توثيق مقبولة: تمنع إعادة تقديم دفعات قديمة جدًا.
+VERIFICATION_MAX_AGE_SECONDS = 30 * 24 * 3600
+
+
+class TonVerifyError(Exception):
+    """رمز خطأ تحقق TON يُترجم لرسالة عربية في ERROR_MESSAGES."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def owner_ton_wallet() -> str:
+    return os.environ.get("OWNER_TON_WALLET", "").strip() or DEFAULT_OWNER_TON_WALLET
+
+
+def verification_memo(telegram_id: int) -> str:
+    """التعليق الذي يكتبه المستخدم مع الدفعة لربطها بحسابه."""
+    return f"NIC-{telegram_id}"
+
+
+def _memo_telegram_id(comment: str) -> int | None:
+    m = re.search(r"\bNIC-(\d+)\b", comment or "", re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def _message_comment(msg: dict) -> str:
+    if msg.get("message"):
+        return str(msg["message"])
+    data = msg.get("msg_data") or {}
+    if data.get("@type") == "msg.dataText" and data.get("text"):
+        try:
+            return base64.b64decode(data["text"]).decode("utf-8", "replace")
+        except (ValueError, TypeError):
+            return ""
+    return ""
+
+
+def _payment_from_message(msg: dict, tx: dict) -> dict | None:
+    try:
+        value = int(msg.get("value") or 0)
+    except (TypeError, ValueError):
+        return None
+    source = normalize_ton_address(str(msg.get("source") or ""))
+    destination = normalize_ton_address(str(msg.get("destination") or ""))
+    if not source or not destination or value <= 0:
+        return None
+    tx_id = tx.get("transaction_id") or {}
+    return {
+        "source": source,
+        "destination": destination,
+        "value_nano": value,
+        "comment": _message_comment(msg),
+        # هاش الرسالة الداخلية نفسه عند المرسل والمستلم: مفتاح منع
+        # إعادة الاستخدام مهما كانت صيغة الهاش التي قدمها المستخدم.
+        "message_hash": normalize_ton_hash(str(msg.get("hash") or "")),
+        "tx_hash": normalize_ton_hash(str(tx_id.get("hash") or "")),
+        "utime": int(tx.get("utime") or 0),
+    }
+
+
+def fetch_ton_transactions(address: str, lt: str = "", tx_hash: str = "") -> list[dict]:
+    """أحدث معاملات عنوان من Toncenter العام؛ يرفع TonVerifyError."""
+    params = {"address": address, "limit": "100"}
+    if lt and tx_hash:
+        params["lt"] = lt
+        params["hash"] = tx_hash
+    api_key = os.environ.get("TONCENTER_API_KEY", "").strip()
+    if api_key:
+        params["api_key"] = api_key
+    url = f"{TONCENTER_API_BASE}/getTransactions?{urlencode(params)}"
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode() or "{}")
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+        logger.warning("Toncenter getTransactions failed: %s", exc)
+        raise TonVerifyError("ton_api_error") from exc
+    if not payload.get("ok") or not isinstance(payload.get("result"), list):
+        logger.warning("Toncenter unexpected response: %s", str(payload)[:200])
+        raise TonVerifyError("ton_api_error")
+    return payload["result"]
+
+
+def _scan_transactions(fetcher, address: str, max_pages: int):
+    """يولّد معاملات العنوان صفحة صفحة (الأحدث أولًا)."""
+    lt = tx_hash = ""
+    for page in range(max_pages):
+        if page:
+            time.sleep(1.05)  # حد Toncenter العام دون مفتاح
+        txs = fetcher(address, lt, tx_hash)
+        if not txs:
+            return
+        yield from txs
+        last = txs[-1].get("transaction_id") or {}
+        lt, tx_hash = str(last.get("lt") or ""), str(last.get("hash") or "")
+        if not lt or not tx_hash or len(txs) < 100:
+            return
+
+
+def find_verification_payment(
+    *, telegram_id: int, user_wallet: str, owner_wallet: str,
+    amount_ton: float, tx_hash: str = "", fetcher=None, now: float | None = None,
+) -> dict:
+    """يجد دفعة توثيق صالحة على الشبكة أو يرفع TonVerifyError.
+
+    الشروط كلها: من محفظة المستخدم إلى محفظة الاستلام، بمبلغ لا يقل
+    عن المطلوب، وحديثة، وإما تعليقها NIC-<telegram_id> أو هاشها
+    (معاملة أو رسالة، بأي صيغة) يطابق ما قدمه المستخدم. عند تقديم
+    هاش معاملة المرسل تُفحص أيضًا معاملات محفظة المستخدم الصادرة،
+    لأن هاش معاملة المرسل يختلف عن هاش معاملة المستلم.
+    """
+    fetcher = fetcher or fetch_ton_transactions
+    now = time.time() if now is None else now
+    user_raw = normalize_ton_address(user_wallet)
+    owner_raw = normalize_ton_address(owner_wallet)
+    if not user_raw:
+        raise TonVerifyError("invalid_wallet")
+    if not owner_raw:
+        raise TonVerifyError("ton_api_error")
+    wanted_hash = normalize_ton_hash(tx_hash) if tx_hash else None
+    if tx_hash and not wanted_hash:
+        raise TonVerifyError("invalid_tx_hash")
+    min_nano = int(round(amount_ton * 1_000_000_000))
+    saw_mismatch = False
+
+    def check(payment: dict) -> dict | None:
+        nonlocal saw_mismatch
+        if payment["destination"] != owner_raw or payment["source"] != user_raw:
+            return None
+        memo_id = _memo_telegram_id(payment["comment"])
+        hash_match = bool(wanted_hash) and wanted_hash in (
+            payment["message_hash"], payment["tx_hash"])
+        if memo_id is not None and memo_id != telegram_id:
+            if hash_match:
+                saw_mismatch = True
+            return None
+        if wanted_hash and not hash_match:
+            return None
+        if not wanted_hash and memo_id != telegram_id:
+            return None
+        if payment["value_nano"] < min_nano:
+            saw_mismatch = True
+            return None
+        if payment["utime"] and now - payment["utime"] > VERIFICATION_MAX_AGE_SECONDS:
+            saw_mismatch = True
+            return None
+        if not payment["message_hash"]:
+            return None
+        return payment
+
+    # 1) معاملات محفظة الاستلام الواردة (مسار التعليق والهاش معًا)
+    for tx in _scan_transactions(fetcher, owner_wallet, max_pages=5):
+        msg = tx.get("in_msg") or {}
+        payment = _payment_from_message(msg, tx) if msg else None
+        if payment and (found := check(payment)):
+            return found
+    # 2) هاش معاملة المرسل: معاملات محفظة المستخدم الصادرة
+    if wanted_hash:
+        for tx in _scan_transactions(fetcher, user_wallet, max_pages=2):
+            for msg in tx.get("out_msgs") or []:
+                payment = _payment_from_message(msg, tx)
+                if payment and (found := check(payment)):
+                    return found
+    raise TonVerifyError("tx_mismatch" if saw_mismatch else "tx_not_found")
+
+
 def create_app(
     store: MiningStore | None = None,
     bot_token: str | None = None,
@@ -273,6 +461,8 @@ def create_app(
     public_url: str | None = None,
     mini_app_url: str | None = None,
     telegram_sender=None,
+    ton_fetcher=None,
+    owner_wallet: str | None = None,
 ) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
@@ -298,6 +488,11 @@ def create_app(
     # مرسِل قابل للحقن في الاختبارات: (method, payload) -> dict | None
     app.config["TELEGRAM_SENDER"] = telegram_sender or (
         lambda method, data: telegram_api_call(app.config["BOT_TOKEN"], method, data)
+    )
+    # جالب معاملات TON قابل للحقن في الاختبارات
+    app.config["TON_FETCHER"] = ton_fetcher
+    app.config["OWNER_TON_WALLET"] = (
+        owner_wallet.strip() if owner_wallet else owner_ton_wallet()
     )
     app.config["INIT_DATA_MAX_AGE"] = int(env_float("INIT_DATA_MAX_AGE", 86400))
     app.config["ALLOWED_ORIGINS"] = {
@@ -331,6 +526,8 @@ def create_app(
     def error(code: str, status: int | None = None):
         if status is None:
             status = 403 if code in FORBIDDEN_CODES else 400
+            if code == "ton_api_error":
+                status = 502
         payload = {
             "ok": False,
             "code": code,
@@ -420,7 +617,8 @@ def create_app(
                 "verification_ton": store.verification_ton,
                 "verification_reward": store.verification_reward,
                 "min_withdrawal": store.min_withdrawal,
-                "owner_wallet": os.environ.get("OWNER_TON_WALLET", "").strip() or None,
+                "owner_wallet": app.config["OWNER_TON_WALLET"],
+                "verification_memo": verification_memo(telegram_id),
             },
             "server_time": now,
         }
@@ -662,16 +860,43 @@ def create_app(
 
     @app.post("/api/verify")
     def api_verify():
-        """إرسال محفظة + رقم معاملة التوثيق (0.06 TON) لمراجعة الإدارة."""
+        """توثيق تلقائي: تحقق من دفعة 0.06 TON على شبكة TON ثم توثيق فوري.
+
+        الجسم: wallet (محفظة المستخدم) وtx_hash اختياري؛ بدونه يجب أن
+        تحمل الدفعة تعليق NIC-<telegram_id>. المكافأة 1 NIC مرة واحدة
+        ولفتا عجلة للداعي عند نجاح التوثيق.
+        """
         uid, err = auth_or_error()
         if err is not None:
             return err
         data = body()
         wallet = str(data.get("wallet", "") or "").strip()
         tx_hash = str(data.get("tx_hash", "") or data.get("txHash", "") or "").strip()
-        if not wallet or not tx_hash:
-            return error("bad_request")
-        ok, code, payment_id = store.submit_verification(uid, wallet, tx_hash)
+        if not wallet:
+            return error("invalid_wallet")
+        state = store.ensure_user(uid)
+        if state.is_banned:
+            return error("banned")
+        if state.verified:
+            return error("already_verified")
+        if normalize_ton_address(wallet) is None:
+            return error("invalid_wallet")
+        if store.reject_wallet_reuse(uid, wallet):
+            return error("wallet_used")
+        try:
+            payment = find_verification_payment(
+                telegram_id=uid,
+                user_wallet=wallet,
+                owner_wallet=app.config["OWNER_TON_WALLET"],
+                amount_ton=store.verification_ton,
+                tx_hash=tx_hash,
+                fetcher=app.config["TON_FETCHER"],
+            )
+        except TonVerifyError as exc:
+            return error(exc.code)
+        ok, code, payment_id = store.auto_verify_wallet(
+            uid, payment["source"], payment["message_hash"]
+        )
         return result_response(ok, code, uid, payment_id=payment_id)
 
     # ---------- أوامر البوت النصية عبر Telegram Webhook ----------
