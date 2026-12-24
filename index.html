@@ -66,6 +66,15 @@
   .who .sub .user-handle{color:#f9e29c;font-weight:700}
   .who{flex:1;min-width:0}
   .who .name{font-size:20px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .verified-badge{width:23px;height:23px;flex:none;display:inline-grid;place-items:center;color:#241a00;
+    background:radial-gradient(circle at 34% 28%,#fff7d1,#f9e29c 28%,#d4af37 58%,#9a7414 82%,#f5d76e);
+    clip-path:polygon(50% 0,59% 7%,70% 3%,75% 13%,87% 12%,88% 24%,99% 29%,95% 40%,100% 50%,95% 60%,99% 71%,88% 76%,87% 88%,75% 87%,70% 97%,59% 93%,50% 100%,41% 93%,30% 97%,25% 87%,13% 88%,12% 76%,1% 71%,5% 60%,0 50%,5% 40%,1% 29%,12% 24%,13% 12%,25% 13%,30% 3%,41% 7%);
+    filter:drop-shadow(0 0 6px rgba(245,215,110,.95)) drop-shadow(0 0 13px rgba(212,175,55,.65));
+    animation:verifiedGlow 2.4s ease-in-out infinite}
+  .verified-badge[hidden]{display:none}
+  .verified-badge svg{width:13px;height:13px;stroke-width:3.4}
+  @keyframes verifiedGlow{0%,100%{transform:scale(1);filter:drop-shadow(0 0 5px rgba(245,215,110,.85)) drop-shadow(0 0 11px rgba(212,175,55,.55))}
+    50%{transform:scale(1.09);filter:drop-shadow(0 0 9px rgba(255,243,196,1)) drop-shadow(0 0 18px rgba(212,175,55,.9))}}
   .lvl-badge{font-family:"Orbitron";font-size:11px;font-weight:800;color:#f9e29c;
     background:linear-gradient(90deg,rgba(138,109,31,.55),rgba(60,44,8,.7));
     border:1px solid rgba(245,215,110,.65);border-radius:999px;padding:3px 10px;box-shadow:0 0 12px rgba(212,175,55,.45)}
@@ -435,7 +444,7 @@
     <div class="topbar">
       <div class="avatar" id="userAvatar" aria-hidden="true"><span id="userAvatarInitial">N</span><img id="userAvatarImg" alt="" hidden></div>
       <div class="who">
-        <div class="name"><span class="user-name" id="userName">Miner</span><span class="lvl-badge" id="lvlBadge">LVL 1</span></div>
+        <div class="name"><span class="user-name" id="userName">Miner</span><span class="verified-badge" id="verifiedBadge" title="محفظة موثّقة" aria-label="محفظة موثّقة" hidden><svg aria-hidden="true"><use href="#i-check"/></svg></span><span class="lvl-badge" id="lvlBadge">LVL 1</span></div>
         <div class="sub" id="userSub">أهلاً بعودتك · عملة <span class="ltr">Nicotine</span></div>
       </div>
       <div class="session-chip"><svg><use href="#i-clock"/></svg><span class="num ltr">24h</span></div>
@@ -850,6 +859,10 @@
       img.src = u.photo_url;
     }
   }
+  function renderVerifiedBadge(){
+    var badge = $("verifiedBadge");
+    if(badge) badge.hidden = !state.verified;
+  }
   function apiFetch(path, method, body){
     return fetch(API_BASE + path, {
       method: method || "GET",
@@ -1057,6 +1070,7 @@
       $("verifySub").textContent = "حسابك موثّق · السحب والترقيات والإحالات مفتوحة";
       var vb = $("btnVerify"); vb.innerHTML = "تم التوثيق بنجاح"; vb.disabled = true;
     }
+    renderVerifiedBadge();
     renderBalance(false); renderLevel(); renderAds(); renderExtraSpins(); renderVerifyTask();
     tickMining(); tickWheel();
   }
@@ -1584,6 +1598,7 @@
       "التوثيق بيعطيك مكافأة <b>1 NIC</b> فوراً، وبيفتح لك <b>السحب</b> و<b>ترقيات المستوى</b> و<b>مكافآت الإحالة</b>، ويمنع الإحالات الوهمية لأن كل محفظة ترتبط بحساب واحد فقط.<br>في هذا النموذج التوثيق محاكاة، ولا يُطلب أي دفع حقيقي.",
       "0.06 TON", "محاكاة التوثيق", function(){
         state.verified = true;
+        renderVerifiedBadge();
         $("shieldBox").classList.add("ok");
         $("verifyTitle").textContent = "المحفظة موثّقة";
         $("verifySub").textContent = "حسابك موثّق · السحب والترقيات والإحالات مفتوحة";
@@ -1635,6 +1650,7 @@
 
   /* ---------- init & ticker ---------- */
   renderTelegramProfile();
+  renderVerifiedBadge();
   renderBalance(false);
   renderLevel();
   if(API_BASE){
