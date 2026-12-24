@@ -698,8 +698,9 @@ class MiningStore:
             * self.referral_wheel_spins,
         }
 
-    def admin_stats(self) -> dict:
-        """إحصائيات عامة للإدارة: المستخدمون والأرصدة والطلبات المعلّقة."""
+    def admin_stats(self, now: float | None = None) -> dict:
+        """إحصائيات عامة للإدارة: المستخدمون والأرصدة والطلبات والإعلانات."""
+        now = time.time() if now is None else now
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -717,8 +718,13 @@ class MiningStore:
                     (SELECT COUNT(*) FROM users
                      WHERE is_banned = 1) AS banned_users,
                     (SELECT COUNT(*) FROM users
-                     WHERE is_flagged = 1 AND is_banned = 0) AS flagged_users
-                """
+                     WHERE is_flagged = 1 AND is_banned = 0) AS flagged_users,
+                    (SELECT COALESCE(SUM("count"), 0) FROM ad_views
+                     WHERE "day" = ?) AS ads_today,
+                    (SELECT COALESCE(SUM("count"), 0) FROM ad_views)
+                        AS ads_total
+                """,
+                (self._day_key(now),),
             ).fetchone()
         return {
             "total_users": int(row["total_users"]),
@@ -728,6 +734,8 @@ class MiningStore:
             "pending_verifications": int(row["pending_verifications"]),
             "banned_users": int(row["banned_users"]),
             "flagged_users": int(row["flagged_users"]),
+            "ads_today": int(row["ads_today"] or 0),
+            "ads_total": int(row["ads_total"] or 0),
         }
 
     # ---------- الحظر والاشتباه (إحالات وهمية) ----------
@@ -807,8 +815,9 @@ class MiningStore:
             self._release_held_referral_bonuses(conn, telegram_id)
             return True, "unflagged"
 
-    def list_flagged_users(self) -> list[dict]:
+    def list_flagged_users(self, now: float | None = None) -> list[dict]:
         """المشتبهون والمحظورون لمراجعة الإدارة."""
+        now = time.time() if now is None else now
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -820,11 +829,18 @@ class MiningStore:
                        (SELECT COUNT(*) FROM users r
                         WHERE r.referred_by = u.telegram_id
                           AND r.verified_wallet IS NOT NULL)
-                           AS verified_referrals
+                           AS verified_referrals,
+                       COALESCE((SELECT a."count" FROM ad_views a
+                                 WHERE a.telegram_id = u.telegram_id
+                                   AND a."day" = ?), 0) AS ads_today,
+                       COALESCE((SELECT SUM(a."count") FROM ad_views a
+                                 WHERE a.telegram_id = u.telegram_id), 0)
+                           AS ads_total
                 FROM users u
                 WHERE u.is_flagged = 1 OR u.is_banned = 1
                 ORDER BY u.is_banned DESC, u.flagged_at DESC
-                """
+                """,
+                (self._day_key(now),),
             ).fetchall()
         result = []
         for r in rows:
@@ -832,12 +848,15 @@ class MiningStore:
             d["verified"] = bool(d.pop("verified_wallet"))
             d["is_banned"] = bool(d["is_banned"])
             d["is_flagged"] = bool(d["is_flagged"])
+            d["ads_today"] = int(d.get("ads_today") or 0)
+            d["ads_total"] = int(d.get("ads_total") or 0)
             result.append(d)
         return result
 
-    def list_users(self, limit: int = 200) -> list[dict]:
-        """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات)."""
+    def list_users(self, limit: int = 200, now: float | None = None) -> list[dict]:
+        """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات وإعلانات)."""
         limit = max(1, min(int(limit), 200))
+        now = time.time() if now is None else now
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -849,12 +868,18 @@ class MiningStore:
                        (SELECT COUNT(*) FROM users r
                         WHERE r.referred_by = u.telegram_id
                           AND r.verified_wallet IS NOT NULL)
-                           AS verified_referrals
+                           AS verified_referrals,
+                       COALESCE((SELECT a."count" FROM ad_views a
+                                 WHERE a.telegram_id = u.telegram_id
+                                   AND a."day" = ?), 0) AS ads_today,
+                       COALESCE((SELECT SUM(a."count") FROM ad_views a
+                                 WHERE a.telegram_id = u.telegram_id), 0)
+                           AS ads_total
                 FROM users u
                 ORDER BY u.created_at DESC, u.telegram_id DESC
                 LIMIT ?
                 """,
-                (limit,),
+                (self._day_key(now), limit),
             ).fetchall()
         result = []
         for r in rows:
@@ -862,6 +887,8 @@ class MiningStore:
             d["verified"] = bool(d.pop("verified_wallet"))
             d["is_banned"] = bool(d["is_banned"])
             d["is_flagged"] = bool(d["is_flagged"])
+            d["ads_today"] = int(d.get("ads_today") or 0)
+            d["ads_total"] = int(d.get("ads_total") or 0)
             d["status"] = (
                 "banned" if d["is_banned"]
                 else "flagged" if d["is_flagged"] else "normal"
