@@ -180,8 +180,9 @@ def build_store() -> MiningStore:
         min_withdrawal=env_float("MIN_WITHDRAWAL", 30),
         verification_ton=env_float("VERIFICATION_TON", 0.06),
         verification_reward=env_float("VERIFICATION_REWARD", 1),
-        level_price_start_ton=env_float("LEVEL_PRICE_START_TON", 1),
-        level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
+        # أسعار TON المعتمدة ثابتة حتى لا تتغلب متغيرات بيئة قديمة عليها.
+        level_price_start_ton=0.5,
+        level_price_max_ton=49.5,
         ad_reward=env_float("AD_REWARD", 0.05),
         daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
         channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
@@ -975,7 +976,7 @@ def create_app(
         """شراء مستوى بـTON تلقائيًا: تحقق من الدفعة على الشبكة ثم ترقية فورية.
 
         للموثّقين فقط؛ يمكن شراء مستوى هدف دفعة واحدة (target_level)
-        بسعر المستوى الهدف نفسه فقط (المستوى 10 = 9 TON)،
+        بسعر المستوى الهدف نفسه فقط (المستوى 10 = 4.5 TON)،
         ويُدفع من المحفظة الموثّقة إلى محفظة الاستلام نفسها، بتعليق
         NIC-LVL-<telegram_id>-<level> للمستوى التالي أو
         NIC-LVL-<telegram_id>-<level>-<target> للهدف الأبعد،

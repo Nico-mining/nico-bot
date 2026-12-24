@@ -51,8 +51,9 @@ store = MiningStore(
     min_withdrawal=env_float("MIN_WITHDRAWAL", 30),
     verification_ton=env_float("VERIFICATION_TON", 0.06),
     verification_reward=env_float("VERIFICATION_REWARD", 1),
-    level_price_start_ton=env_float("LEVEL_PRICE_START_TON", 1),
-    level_price_max_ton=env_float("LEVEL_PRICE_MAX_TON", 99),
+    # أسعار TON المعتمدة ثابتة حتى لا تتغلب متغيرات بيئة قديمة عليها.
+    level_price_start_ton=0.5,
+    level_price_max_ton=49.5,
     ad_reward=env_float("AD_REWARD", 0.05),
     daily_login_reward=env_float("DAILY_LOGIN_REWARD", 0.1),
     channel_task_reward=env_float("CHANNEL_TASK_REWARD", 0.3),
@@ -193,6 +194,8 @@ async def level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     state = store.ensure_user(update.effective_user.id)
     price = store.price_for_next_level(state.level)
     coin_price = store.coin_price_for_next_level(state.level)
+    example_target = 10 if state.level < 10 else min(store.max_level, state.level + 1)
+    example_ton_price = store.ton_price_to_level(state.level, example_target)
     lines = [
         f"📈 مستواك الحالي: {state.level} من {store.max_level} ({store.tier_for_level(state.level)[1]} {store.tier_for_level(state.level)[0]})",
         f"مكافأة الجلسة: {coins(store.reward_for_level(state.level))} كل 24 ساعة",
@@ -209,7 +212,12 @@ async def level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             f"(رصيدك {coins(state.balance)}) — ابعت /upgrade_coins\n"
             "أو اشترِ مستوى معيّن دفعة وحدة بسعر المستوى نفسه فقط، مثال المستوى 10 بـ28 NIC: /upgrade_coins 10"
         )
-        lines.append(f"⚡ ترقية فورية بالدفع: {ton(price)}")
+        lines.append(
+            f"⚡ ترقية فورية بالدفع: {ton(price)}\n"
+            f"أو اشترِ مستوى معيّن دفعة وحدة بسعر المستوى نفسه فقط، "
+            f"مثال المستوى {example_target} بـ{ton(example_ton_price or 0)}: "
+            f"/buy_level <رقم المعاملة> {example_target}"
+        )
         if not state.verified:
             lines.append("رفع المستوى للموثّقين فقط، وثّق محفظتك أولًا.")
         elif OWNER_TON_WALLET:

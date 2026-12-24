@@ -14,8 +14,9 @@ Rules implemented from the owner's spec:
 - Level upgrades have two paths: pay with earned coins at the target
   level's own daily reward (12 coins for level 1 -> 2, 28 for level 10,
   up to 208 for 99 -> 100; buying a target level charges that level
-  only), or pay instantly with TON (target level - 1: 9 TON for
-  level 10, up to 99 TON for level 100).
+  only), or pay instantly with TON (0.5 + (target level - 2) * 0.5:
+  0.5 TON for level 2, 4.5 TON for level 10, up to 49.5 TON for
+  level 100).
 
 Verification payments are auto-verified on-chain by server.py (sender,
 recipient, amount and memo/transaction hash via a public TON API) and
@@ -238,8 +239,8 @@ class MiningStore:
         min_withdrawal: float = 30.0,
         verification_ton: float = 0.06,
         verification_reward: float = 1.0,
-        level_price_start_ton: float = 1.0,
-        level_price_max_ton: float = 99.0,
+        level_price_start_ton: float = 0.5,
+        level_price_max_ton: float = 49.5,
         level_upgrade_coin_base: float = 12.0,
         level_upgrade_coin_step: float = 2.0,
         ad_reward: float = 0.05,
@@ -574,7 +575,11 @@ class MiningStore:
         return tiers[min(4, max(0, (level - 1) // 20))]
 
     def price_for_next_level(self, current_level: int) -> float | None:
-        """TON price to upgrade from current_level to the next one."""
+        """TON price to upgrade from current_level to the next one.
+
+        With the approved defaults this is 0.5 TON for level 1 -> 2,
+        then +0.5 TON per level, up to 49.5 TON for 99 -> 100.
+        """
         if current_level >= self.max_level:
             return None
         upgrades = self.max_level - 1  # level 1 -> 2 ... 99 -> 100
@@ -606,7 +611,8 @@ class MiningStore:
         return round(self.reward_for_level(target_level), 6)
 
     def ton_price_to_level(self, current_level: int, target_level: int) -> float | None:
-        """سعر المستوى الهدف نفسه فقط بـTON: الهدف - 1 (10 = 9، 100 = 99)."""
+        """سعر المستوى الهدف نفسه فقط بـTON: 0.5 + (الهدف - 2) × 0.5
+        (2 = 0.5، 3 = 1، 10 = 4.5، 100 = 49.5)."""
         if not self.valid_target_level(current_level, target_level):
             return None
         return round(self.price_for_next_level(target_level - 1), 6)

@@ -558,7 +558,7 @@
         <div class="up-val"><div class="v num ltr" id="upNextVal">12 <small>NIC / 24h</small></div>
           <div class="up-actions">
             <button class="btn-up coins" id="btnUpgradeCoins" type="button">ترقية بـ <span class="num ltr" id="upNextCoinPrice">12 NIC</span></button>
-            <button class="btn-up" id="btnUpgrade" type="button">فوري · <span class="num ltr" id="upNextPrice">1 TON</span></button>
+            <button class="btn-up" id="btnUpgrade" type="button">فوري · <span class="num ltr" id="upNextPrice">0.5 TON</span></button>
           </div></div>
       </div>
       <div class="target-level" id="targetLevelRow">
@@ -569,7 +569,7 @@
         <div class="hint" id="targetLevelHint">اكتب المستوى الهدف وبيطلع سعره فوراً، وبتشتريه دفعة وحدة.</div>
       </div>
       <div class="verify-form" id="levelPayForm" hidden>
-        <div class="gate-note"><svg><use href="#i-bolt"/></svg><span>أرسل <b class="num ltr" id="levelPayAmount">1 TON</b> من محفظتك الموثّقة إلى عنوان الاستلام، واكتب التعليق كما هو، ثم اضغط إرسال الدفع. الترقية تلقائية فور تأكد الدفعة على الشبكة.</span></div>
+        <div class="gate-note"><svg><use href="#i-bolt"/></svg><span>أرسل <b class="num ltr" id="levelPayAmount">0.5 TON</b> من محفظتك الموثّقة إلى عنوان الاستلام، واكتب التعليق كما هو، ثم اضغط إرسال الدفع. الترقية تلقائية فور تأكد الدفعة على الشبكة.</span></div>
         <span class="verify-label">عنوان استلام دفع المستوى</span>
         <div class="verify-copy-row"><span class="url" id="levelOwnerWallet">—</span><button class="btn-copy" id="btnCopyLevelWallet" type="button">نسخ</button></div>
         <span class="verify-label">التعليق (المذكرة) مع الدفعة</span>
@@ -584,7 +584,7 @@
         <div class="up-ico gold"><svg><use href="#i-crown"/></svg></div>
         <div class="up-info">
           <div class="t">💎 المستوى الأقصى 100 · ألماس</div>
-          <div class="s">بـ NIC من <span class="num ltr">12</span> حتى <span class="num ltr">208</span> (+2 كل ترقية، بسعر مكافأة المستوى نفسه)، أو فورياً بـ TON من <span class="num ltr">1</span> حتى <span class="num ltr">99</span> (+1 كل ترقية)</div>
+          <div class="s">بـ NIC من <span class="num ltr">12</span> حتى <span class="num ltr">208</span> (+2 كل ترقية، بسعر مكافأة المستوى نفسه)، أو فورياً بـ TON من <span class="num ltr">0.5</span> حتى <span class="num ltr">49.5</span> (+0.5 كل ترقية، بسعر المستوى الهدف نفسه)</div>
         </div>
         <div class="up-val"><div class="v num ltr">208 <small>NIC / 24h</small></div><span class="tag max">الهدف</span></div>
       </div>
@@ -847,10 +847,10 @@
   function rewardFor(level){ return 10 + (level-1)*2; }
   var TIERS=[{name:"برونز",icon:"🥉",color:"#e09a5a"},{name:"فضة",icon:"🥈",color:"#d7dde8"},{name:"ذهب",icon:"🥇",color:"#ffd94d"},{name:"بلاتين",icon:"💠",color:"#7ee8fa"},{name:"ألماس",icon:"💎",color:"#b9f2ff"}];
   function tierFor(level){ return TIERS[Math.min(4, Math.floor((level-1)/20))]; }
-  function priceFor(level){ return level; } // level 1->2 costs 1 TON, +1 TON each upgrade, level 99->100 costs 99 TON
+  function priceFor(level){ return 0.5 + (level-1)*0.5; } // level 1->2 costs 0.5 TON, +0.5 TON each upgrade, level 99->100 costs 49.5 TON
   function coinPriceFor(level){ return rewardFor(level+1); } // NIC price = next level daily reward: 1->2 costs 12 NIC, 99->100 costs 208 NIC
   function coinPriceTo(from, target){ return rewardFor(target); } // target level price only = its daily reward: level 10 = 28 NIC, 100 = 208 NIC
-  function tonPriceTo(from, target){ return priceFor(target-1); } // target level price only: level 10 = 9 TON, 100 = 99 TON
+  function tonPriceTo(from, target){ return 0.5 + (target-2)*0.5; } // target level price only: level 2 = 0.5 TON, 3 = 1, 10 = 4.5, 100 = 49.5
   function selectedTarget(){
     var el = $("targetLevelInput");
     var v = el ? parseInt(el.value, 10) : NaN;
@@ -896,7 +896,7 @@
   }
   function fmtPrice(p){
     if(Math.abs(p - Math.round(p)) < 0.005) return String(Math.round(p));
-    return p.toFixed(2);
+    return p.toFixed(2).replace(/0$/, "");
   }
   function fmtTime(ms){
     if(ms < 0) ms = 0;
