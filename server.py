@@ -546,6 +546,7 @@ def create_app(
     webhook_secret: str | None = None,
     public_url: str | None = None,
     mini_app_url: str | None = None,
+    channel_url: str | None = None,
     telegram_sender=None,
     ton_fetcher=None,
     owner_wallet: str | None = None,
@@ -571,6 +572,11 @@ def create_app(
         mini_app_url
         or os.environ.get("MINI_APP_URL", "").strip()
         or DEFAULT_MINI_APP_URL
+    )
+    app.config["CHANNEL_URL"] = (
+        channel_url
+        or os.environ.get("CHANNEL_URL", "").strip()
+        or DEFAULT_CHANNEL_URL
     )
     # مرسِل قابل للحقن في الاختبارات: (method, payload) -> dict | None
     app.config["TELEGRAM_SENDER"] = telegram_sender or (
@@ -1135,6 +1141,7 @@ def create_app(
         chat_id: int,
         text: str,
         with_app_button: bool = False,
+        with_channel_button: bool = False,
         with_contact_button: bool = False,
         app_button_text: str = "⛏️ Open NICO Mining",
     ):
@@ -1144,6 +1151,11 @@ def create_app(
             keyboard.append([{
                 "text": app_button_text,
                 "url": app.config["MINI_APP_URL"],
+            }])
+        if with_channel_button:
+            keyboard.append([{
+                "text": "📢 Join the channel",
+                "url": app.config["CHANNEL_URL"],
             }])
         if with_contact_button:
             keyboard.append([{
@@ -1265,10 +1277,7 @@ def create_app(
                 "عليك هنا، ولا ترسل نفس المشكلة مرة ثانية."
             )
         else:
-            channel_url = (
-                os.environ.get("CHANNEL_URL", "").strip()
-                or DEFAULT_CHANNEL_URL
-            )
+            channel_url = app.config["CHANNEL_URL"]
             text = (
                 "👋 Welcome to NICO Mining!\n"
                 "Thanks for your message. This is an automatic reply — "
@@ -1364,8 +1373,10 @@ def create_app(
                 + f"• Your balance: {format_amount(state.balance)} NIC\n"
                 + f"• Minimum withdrawal: {format_amount(store.min_withdrawal)} NIC "
                 + "for verified users only. Withdrawals open at the end of Season 1, on January 15, 2027.\n\n"
-                + "Tap the button below to open the app and start mining.",
+                + "Tap a button below to open the app and start mining, "
+                + "or join our channel for updates.",
                 with_app_button=True,
+                with_channel_button=True,
                 app_button_text="⛏️ Open NICO Mining",
             )
         elif command == "/balance":

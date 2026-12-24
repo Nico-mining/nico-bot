@@ -11,7 +11,13 @@ import logging
 import os
 
 from dotenv import load_dotenv
-from telegram import BotCommand, ReplyKeyboardMarkup, Update
+from telegram import (
+    BotCommand,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    ReplyKeyboardMarkup,
+    Update,
+)
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -45,6 +51,8 @@ OWNER_TON_WALLET = os.environ.get("OWNER_TON_WALLET", "").strip()
 ADMIN_IDS = {
     int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()
 }
+MINI_APP_URL = os.environ.get("MINI_APP_URL", "").strip() or "https://t.me/samr1bot/mining"
+CHANNEL_URL = os.environ.get("CHANNEL_URL", "").strip() or "https://t.me/NICO_Mining"
 
 store = MiningStore(
     db_path=os.environ.get("DB_PATH", "mining.db"),
@@ -92,6 +100,14 @@ OLD_BTN_WHEEL = "🎡 عجلة الحظ"
 OLD_BTN_TASKS = "📋 المهام"
 OLD_BTN_INVITE = "👥 دعوة الأصدقاء"
 
+# أزرار رسالة ترحيب /start: فتح التطبيق والانضمام لقناة المشروع.
+START_KEYBOARD = InlineKeyboardMarkup(
+    [
+        [InlineKeyboardButton("⛏️ Open NICO Mining", url=MINI_APP_URL)],
+        [InlineKeyboardButton("📢 Join the channel", url=CHANNEL_URL)],
+    ]
+)
+
 KEYBOARD = ReplyKeyboardMarkup(
     [
         [BTN_MINE, BTN_CLAIM],
@@ -122,8 +138,10 @@ def is_admin(update: Update) -> bool:
     return update.effective_user.id in ADMIN_IDS
 
 
-async def reply(update: Update, text: str) -> None:
-    await update.message.reply_text(text, reply_markup=KEYBOARD)
+async def reply(update: Update, text: str, reply_markup=None) -> None:
+    await update.message.reply_text(
+        text, reply_markup=reply_markup if reply_markup is not None else KEYBOARD
+    )
 
 
 # ---------- user commands ----------
@@ -151,7 +169,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"• Minimum withdrawal: {coins(store.min_withdrawal)} "
         "for verified users only. Withdrawals open at the end of "
         "Season 1, on January 15, 2027.\n\n"
-        "Use the buttons below or send /mine to start mining.",
+        "Tap a button below to open the app and start mining, "
+        "or join our channel for updates.",
+        reply_markup=START_KEYBOARD,
     )
 
 
