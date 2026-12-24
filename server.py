@@ -623,7 +623,10 @@ def create_app(
             },
             "ads": {
                 "watched_today": watched,
+                "watched_total": store.ads_watched_total(telegram_id),
                 "reward": store.ad_reward,
+                "spin_every": store.ad_spin_every,
+                "until_next_spin": store.ads_until_next_spin(telegram_id),
             },
             "daily": {
                 "streak": s.daily_streak,
@@ -640,6 +643,8 @@ def create_app(
                     else None
                 ),
                 "prizes": list(store.wheel_prizes),
+                "weights": list(store.wheel_weights),
+                "rare_prize": 50.0,
             },
             "referrals": store.referral_count(telegram_id),
             "verified_referrals": referral_stats["verified_referrals"],
@@ -752,13 +757,25 @@ def create_app(
 
     @app.get("/api/admin/flagged")
     def api_admin_flagged():
-        """قائمة المشتبهين والمحظورين لمراجعة الإدارة."""
+        """قائمة المشتبهين فقط لمراجعة الإدارة (المحظورون منفصلون)."""
         uid, err = auth_or_error(admin=True)
         if err is not None:
             return err
         return jsonify(
             ok=True, code="ok",
             users=annotate_admin_users(store.list_flagged_users()),
+            banned_users=annotate_admin_users(store.list_banned_users()),
+        )
+
+    @app.get("/api/admin/banned")
+    def api_admin_banned():
+        """قائمة المحظورين فقط، في خانة مستقلة بالإدارة."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        return jsonify(
+            ok=True, code="ok",
+            users=annotate_admin_users(store.list_banned_users()),
         )
 
     @app.get("/api/admin/users")
@@ -795,6 +812,7 @@ def create_app(
         return jsonify(
             ok=True, code=code, telegram_id=target, banned=banned,
             users=annotate_admin_users(store.list_flagged_users()),
+            banned_users=annotate_admin_users(store.list_banned_users()),
             all_users=annotate_admin_users(store.list_users()),
         )
 
@@ -815,6 +833,7 @@ def create_app(
         return jsonify(
             ok=True, code=code, telegram_id=target, flagged=flagged,
             users=annotate_admin_users(store.list_flagged_users()),
+            banned_users=annotate_admin_users(store.list_banned_users()),
             all_users=annotate_admin_users(store.list_users()),
         )
 
@@ -863,7 +882,13 @@ def create_app(
         if err is not None:
             return err
         ok, code, watched, _ = store.watch_ad(uid)
-        return result_response(ok, code, uid, ads_watched=watched, reward=store.ad_reward if ok else 0)
+        return result_response(
+            ok, code, uid, ads_watched=watched,
+            reward=store.ad_reward if ok else 0,
+            spin_awarded=(code == "credited_spin"),
+            ads_total=store.ads_watched_total(uid) if ok else None,
+            ads_until_next_spin=store.ads_until_next_spin(uid) if ok else None,
+        )
 
     @app.post("/api/task/complete")
     def api_task_complete():

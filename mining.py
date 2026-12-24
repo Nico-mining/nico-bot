@@ -239,11 +239,13 @@ class MiningStore:
         level_upgrade_coin_base: float = 10.0,
         level_upgrade_coin_step: float = 1.0,
         ad_reward: float = 0.05,
+        ad_spin_every: int = 5,
         daily_login_reward: float = 0.1,
         channel_task_reward: float = 0.3,
         wheel_cooldown_hours: float = 24.0,
-        wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5),
-        wheel_weights: tuple[float, ...] = (20, 20, 20, 20, 20),  # equal segments, equal chance
+        wheel_prizes: tuple[float, ...] = (0.05, 0.1, 0.15, 0.25, 0.5, 50.0),
+        # الجوائز العادية متساوية تقريبًا؛ 50 NIC نادرة جدًا: 5/10000 = 0.05% (1 من 2000).
+        wheel_weights: tuple[float, ...] = (1999, 1999, 1999, 1999, 1999, 5),
     ) -> None:
         # الأولوية: DATABASE_URL صريح، ثم متغير البيئة DATABASE_URL
         # (فقط إن لم يُمرَّر db_path صراحة، حتى تبقى الاختبارات على
@@ -273,6 +275,7 @@ class MiningStore:
         self.level_upgrade_coin_base = level_upgrade_coin_base
         self.level_upgrade_coin_step = level_upgrade_coin_step
         self.ad_reward = ad_reward
+        self.ad_spin_every = max(1, int(ad_spin_every))
         self.daily_login_reward = daily_login_reward
         self.channel_task_reward = channel_task_reward
         self.wheel_cooldown_seconds = wheel_cooldown_hours * 3600
@@ -867,51 +870,14 @@ class MiningStore:
             self._release_held_referral_bonuses(conn, telegram_id)
             return True, "unflagged"
 
-    def list_flagged_users(self, now: float | None = None) -> list[dict]:
-        """المشتبهون والمحظورون لمراجعة الإدارة."""
+    def _list_admin_users(self, where: str, order: str, limit: int | None,
+                          now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
+        limit_sql = " LIMIT ?" if limit is not None else ""
+        params: tuple = (self._day_key(now),) + ((limit,) if limit is not None else ())
         with self._connect() as conn:
             rows = conn.execute(
-                """
-                SELECT u.telegram_id, u.username, u.first_name, u.balance, u.level, u.verified_wallet,
-                       u.referred_by, u.is_banned, u.is_flagged,
-                       u.flag_reason, u.created_at,
-                       (SELECT COUNT(*) FROM users r
-                        WHERE r.referred_by = u.telegram_id) AS referrals,
-                       (SELECT COUNT(*) FROM users r
-                        WHERE r.referred_by = u.telegram_id
-                          AND r.verified_wallet IS NOT NULL)
-                           AS verified_referrals,
-                       COALESCE((SELECT a."count" FROM ad_views a
-                                 WHERE a.telegram_id = u.telegram_id
-                                   AND a."day" = ?), 0) AS ads_today,
-                       COALESCE((SELECT SUM(a."count") FROM ad_views a
-                                 WHERE a.telegram_id = u.telegram_id), 0)
-                           AS ads_total
-                FROM users u
-                WHERE u.is_flagged = 1 OR u.is_banned = 1
-                ORDER BY u.is_banned DESC, u.flagged_at DESC
-                """,
-                (self._day_key(now),),
-            ).fetchall()
-        result = []
-        for r in rows:
-            d = dict(r)
-            d["verified"] = bool(d.pop("verified_wallet"))
-            d["is_banned"] = bool(d["is_banned"])
-            d["is_flagged"] = bool(d["is_flagged"])
-            d["ads_today"] = int(d.get("ads_today") or 0)
-            d["ads_total"] = int(d.get("ads_total") or 0)
-            result.append(d)
-        return result
-
-    def list_users(self, limit: int = 200, now: float | None = None) -> list[dict]:
-        """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات وإعلانات)."""
-        limit = max(1, min(int(limit), 200))
-        now = time.time() if now is None else now
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
+                f"""
                 SELECT u.telegram_id, u.username, u.first_name, u.balance,
                        u.level, u.verified_wallet, u.referred_by,
                        u.is_banned, u.is_flagged, u.flag_reason, u.created_at,
@@ -928,10 +894,11 @@ class MiningStore:
                                  WHERE a.telegram_id = u.telegram_id), 0)
                            AS ads_total
                 FROM users u
-                ORDER BY u.created_at DESC, u.telegram_id DESC
-                LIMIT ?
+                {where}
+                ORDER BY {order}
+                {limit_sql}
                 """,
-                (self._day_key(now), limit),
+                params,
             ).fetchall()
         result = []
         for r in rows:
@@ -947,6 +914,27 @@ class MiningStore:
             )
             result.append(d)
         return result
+
+    def list_flagged_users(self, now: float | None = None) -> list[dict]:
+        """المشتبهون فقط لمراجعة الإدارة (المحظورون في قائمة مستقلة)."""
+        return self._list_admin_users(
+            "WHERE u.is_flagged = 1 AND u.is_banned = 0",
+            "u.flagged_at DESC", None, now=now,
+        )
+
+    def list_banned_users(self, now: float | None = None) -> list[dict]:
+        """المحظورون فقط، في خانة مستقلة عن المستخدمين والمشتبهين."""
+        return self._list_admin_users(
+            "WHERE u.is_banned = 1",
+            "u.banned_at DESC, u.telegram_id DESC", None, now=now,
+        )
+
+    def list_users(self, limit: int = 200, now: float | None = None) -> list[dict]:
+        """أحدث المستخدمين لمراجعة الإدارة (اسم/معرّف وحالة وإحالات وإعلانات)."""
+        limit = max(1, min(int(limit), 200))
+        return self._list_admin_users(
+            "", "u.created_at DESC, u.telegram_id DESC", limit, now=now,
+        )
 
     # ---------- mining ----------
 
@@ -1081,7 +1069,7 @@ class MiningStore:
                     result = (True, "won_extra", prize)
         return result[0], result[1], result[2], self.get_user(telegram_id)
 
-    # ---------- ads (50 per day, 1 coin each) ----------
+    # ---------- ads (unlimited, 0.05 NIC each, spin every 5) ----------
 
     @staticmethod
     def _day_key(now: float) -> str:
@@ -1096,11 +1084,27 @@ class MiningStore:
             ).fetchone()
         return int(row["count"]) if row else 0
 
+    def ads_watched_total(self, telegram_id: int) -> int:
+        """مجموع الإعلانات المشاهدة تاريخيًا (تقدّم لفّة كل 5 إعلانات)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                'SELECT COALESCE(SUM("count"), 0) AS total FROM ad_views'
+                ' WHERE telegram_id = ?',
+                (telegram_id,),
+            ).fetchone()
+        return int(row["total"]) if row else 0
+
+    def ads_until_next_spin(self, telegram_id: int) -> int:
+        total = self.ads_watched_total(telegram_id)
+        return self.ad_spin_every - (total % self.ad_spin_every)
+
     def watch_ad(
         self, telegram_id: int, now: float | None = None
     ) -> tuple[bool, str, int, UserState]:
         """Credit 0.05 coin for an ad view; ads are unlimited.
 
+        Every ``ad_spin_every`` cumulative ad views also grants one extra
+        wheel spin (code ``credited_spin``), on top of the 0.05 reward.
         Returns (ok, code, ads_watched_today, state). Verifying that the
         ad was really watched needs an ad network (e.g. Adsgram) callback;
         this records the claim. There is no daily cap.
@@ -1117,6 +1121,12 @@ class MiningStore:
                 (telegram_id, self._day_key(now)),
             ).fetchone()
             watched = int(row["count"]) if row else 0
+            total_row = conn.execute(
+                'SELECT COALESCE(SUM("count"), 0) AS total FROM ad_views'
+                ' WHERE telegram_id = ?',
+                (telegram_id,),
+            ).fetchone()
+            watched_total = int(total_row["total"]) if total_row else 0
             if user_row is not None and self._row_banned(user_row):
                 result = (False, "banned", watched)
             else:
@@ -1125,11 +1135,17 @@ class MiningStore:
                     ' ON CONFLICT(telegram_id, "day") DO UPDATE SET "count" = ad_views."count" + 1',
                     (telegram_id, self._day_key(now)),
                 )
+                spin_awarded = (watched_total + 1) % self.ad_spin_every == 0
                 conn.execute(
-                    "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
-                    (self.ad_reward, telegram_id),
+                    "UPDATE users SET balance = balance + ?,"
+                    " wheel_spins = wheel_spins + ? WHERE telegram_id = ?",
+                    (self.ad_reward, 1 if spin_awarded else 0, telegram_id),
                 )
-                result = (True, "credited", watched + 1)
+                result = (
+                    True,
+                    "credited_spin" if spin_awarded else "credited",
+                    watched + 1,
+                )
         return result[0], result[1], result[2], self.get_user(telegram_id)
 
     # ---------- ad tasks ----------
