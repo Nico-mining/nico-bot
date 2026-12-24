@@ -259,6 +259,11 @@
   .up-actions{display:flex;flex-direction:column;gap:7px;align-items:stretch}
   .btn-up.coins{background:rgba(212,175,55,.14);color:#f9e29c}
   .btn-up:disabled{opacity:.45;box-shadow:none}
+  .target-level{display:flex;align-items:center;gap:11px;padding:13px 2px;border-bottom:1px solid rgba(212,175,55,.2)}
+  .target-level .field{flex:1;margin-top:0}
+  .target-level .field input{text-align:center;font-weight:900;font-size:17px;padding:11px}
+  .target-level .hint{flex:1.2;color:var(--mut);font-size:12.5px;line-height:1.65}
+  .target-level .hint b{color:#f9e29c}
   .levels-toggle{width:100%;margin-top:12px;background:rgba(255,243,214,.04);border:1px dashed rgba(212,175,55,.55);
     color:#f9e29c;font-weight:800;font-size:14.5px;border-radius:14px;padding:11px}
   .levels-list{margin-top:12px;max-height:330px;overflow-y:auto;overflow-x:hidden;border:1px solid rgba(212,175,55,.3);border-radius:14px}
@@ -548,13 +553,20 @@
         <div class="up-ico vio"><svg><use href="#i-gem"/></svg></div>
         <div class="up-info">
           <div class="t" id="upNextTitle">الترقية إلى المستوى 2</div>
-          <div class="s">وثّق محفظتك أولاً، بعدين رقِّ بـ NIC أو فورياً بـ TON</div>
+          <div class="s" id="upNextSub">وثّق محفظتك أولاً، بعدين رقِّ بـ NIC أو فورياً بـ TON</div>
         </div>
         <div class="up-val"><div class="v num ltr" id="upNextVal">10 <small>NIC / 24h</small></div>
           <div class="up-actions">
             <button class="btn-up coins" id="btnUpgradeCoins" type="button">ترقية بـ <span class="num ltr" id="upNextCoinPrice">10 NIC</span></button>
             <button class="btn-up" id="btnUpgrade" type="button">فوري · <span class="num ltr" id="upNextPrice">1 TON</span></button>
           </div></div>
+      </div>
+      <div class="target-level" id="targetLevelRow">
+        <div class="field">
+          <label for="targetLevelInput">بدك مستوى معيّن؟ اكتب رقمه</label>
+          <input id="targetLevelInput" type="number" inputmode="numeric" min="2" max="100" step="1" value="2" aria-label="المستوى الهدف">
+        </div>
+        <div class="hint" id="targetLevelHint">اكتب المستوى الهدف وبيطلع سعره فوراً، وبتشتريه دفعة وحدة.</div>
       </div>
       <div class="verify-form" id="levelPayForm" hidden>
         <div class="gate-note"><svg><use href="#i-bolt"/></svg><span>أرسل <b class="num ltr" id="levelPayAmount">1 TON</b> من محفظتك الموثّقة إلى عنوان الاستلام، واكتب التعليق كما هو، ثم اضغط إرسال الدفع. الترقية تلقائية فور تأكد الدفعة على الشبكة.</span></div>
@@ -827,7 +839,8 @@
     dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
     extraSpins: 0, adsWatched: 0, adsTotal: 0, adsUntilNextSpin: 5, adsWatching: false, apiTasks: [],
     isAdmin: false, isBanned: false, adminStatsLoaded: false, adminTab: "clean",
-    adminLists: {flagged: [], banned: [], clean: [], verified: []}
+    adminLists: {flagged: [], banned: [], clean: [], verified: []},
+    baseLevelMemo: ""
   };
   function $(id){ return document.getElementById(id); }
   function fmt(n){ var r = Math.round(Number(n) * 1000000) / 1000000; return r.toLocaleString("en-US", {maximumFractionDigits: 6}); }
@@ -836,6 +849,51 @@
   function tierFor(level){ return TIERS[Math.min(4, Math.floor((level-1)/20))]; }
   function priceFor(level){ return level; } // level 1->2 costs 1 TON, +1 TON each upgrade, level 99->100 costs 99 TON
   function coinPriceFor(level){ return 10 + 1 * (level-1); } // level 1->2 costs 10 NIC, +1 per upgrade, 99->100 costs 108 NIC
+  function coinPriceTo(from, target){ var t=0; for(var l=from;l<target;l++) t+=coinPriceFor(l); return t; } // 1->5 = 10+11+12+13 = 46 NIC
+  function tonPriceTo(from, target){ var t=0; for(var l=from;l<target;l++) t+=priceFor(l); return t; } // 1->5 = 1+2+3+4 = 10 TON
+  function selectedTarget(){
+    var el = $("targetLevelInput");
+    var v = el ? parseInt(el.value, 10) : NaN;
+    return v;
+  }
+  function validTarget(target){
+    return isFinite(target) && Math.floor(target) === target &&
+      target > state.level && target <= 100;
+  }
+  function renderTarget(){
+    if(state.level >= 100) return;
+    var target = selectedTarget();
+    var hint = $("targetLevelHint");
+    if(!validTarget(target)){
+      $("upNextTitle").textContent = "الترقية إلى المستوى " + (state.level+1);
+      $("upNextSub").textContent = "اختر مستوى أعلى من مستواك الحالي وحتى 100.";
+      if(hint) hint.textContent = "اختر مستوى أعلى من مستواك الحالي وحتى 100.";
+      $("btnUpgradeCoins").disabled = true;
+      $("btnUpgrade").disabled = true;
+      return;
+    }
+    var coinCost = coinPriceTo(state.level, target);
+    var tonCost = tonPriceTo(state.level, target);
+    var jumps = target - state.level;
+    $("upNextTitle").textContent = jumps > 1
+      ? "الشراء إلى المستوى " + target + " مباشرة"
+      : "الترقية إلى المستوى " + target;
+    $("upNextSub").textContent = jumps > 1
+      ? "+" + jumps + " مستويات دفعة وحدة · مكافأة " + fmt(rewardFor(target)) + " NIC كل 24 ساعة"
+      : "وثّق محفظتك أولاً، بعدين رقِّ بـ NIC أو فورياً بـ TON";
+    $("upNextVal").innerHTML = fmt(rewardFor(target)) + " <small>NIC / 24h</small>";
+    $("upNextPrice").textContent = fmtPrice(tonCost) + " TON";
+    $("upNextCoinPrice").textContent = fmt(coinCost) + " NIC";
+    $("btnUpgrade").disabled = false;
+    $("btnUpgradeCoins").disabled = state.balance < coinCost;
+    if(hint) hint.innerHTML = "السعر فوراً: <b class=\"num ltr\">" + fmt(coinCost) + " NIC</b> أو <b class=\"num ltr\">" + fmtPrice(tonCost) + " TON</b> · مكافأة " + fmt(rewardFor(target)) + " NIC";
+    $("levelPayAmount").textContent = fmtPrice(tonCost) + " TON";
+    if(state.baseLevelMemo){
+      $("levelMemo").textContent = jumps > 1
+        ? state.baseLevelMemo + "-" + target
+        : state.baseLevelMemo;
+    }
+  }
   function fmtPrice(p){
     if(Math.abs(p - Math.round(p)) < 0.005) return String(Math.round(p));
     return p.toFixed(2);
@@ -1109,8 +1167,7 @@
     if(s.prices){
       if(s.prices.owner_wallet){ state.ownerWallet = s.prices.owner_wallet; $("levelOwnerWallet").textContent = s.prices.owner_wallet; }
       if(s.prices.verification_memo) state.verificationMemo = s.prices.verification_memo;
-      if(s.prices.level_memo) $("levelMemo").textContent = s.prices.level_memo;
-      if(s.prices.upgrade_ton) $("levelPayAmount").textContent = fmtPrice(s.prices.upgrade_ton) + " TON";
+      if(s.prices.level_memo){ state.baseLevelMemo = s.prices.level_memo; $("levelMemo").textContent = s.prices.level_memo; }
     }
     $("verifyNote").textContent = "اربط محفظتك أولاً، ثم اضغط توثيق المحفظة وادفع 0.06 TON من محفظتك المربوطة، والتوثيق بيصير تلقائياً.";
     if(state.verified){
@@ -1183,7 +1240,8 @@
     el.innerHTML = fmt(state.balance) + ' <span class="sym">NIC</span>';
     if(pop){ el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
     renderWallet();
-    if(state.level < 100) $("btnUpgradeCoins").disabled = state.balance < coinPriceFor(state.level);
+    if(state.level < 100 && validTarget(selectedTarget()))
+      $("btnUpgradeCoins").disabled = state.balance < coinPriceTo(state.level, selectedTarget());
   }
   function renderLevel(){
     var r = rewardFor(state.level);
@@ -1204,13 +1262,17 @@
       $("btnUpgrade").textContent = "المستوى الأقصى";
       $("btnUpgradeCoins").disabled = true;
       $("btnUpgradeCoins").textContent = "المستوى الأقصى";
+      var maxInput = $("targetLevelInput");
+      if(maxInput) maxInput.disabled = true;
     } else {
-      $("upNextTitle").textContent = "الترقية إلى المستوى " + (state.level+1);
-      $("upNextVal").innerHTML = fmt(rewardFor(state.level+1)) + " <small>NIC / 24h</small>";
-      $("upNextPrice").textContent = fmtPrice(priceFor(state.level)) + " TON";
-      $("btnUpgrade").disabled = false;
-      $("upNextCoinPrice").textContent = fmt(coinPriceFor(state.level)) + " NIC";
-      $("btnUpgradeCoins").disabled = state.balance < coinPriceFor(state.level);
+      var input = $("targetLevelInput");
+      if(input){
+        input.min = state.level + 1;
+        input.max = 100;
+        input.disabled = false;
+        if(!validTarget(selectedTarget())) input.value = state.level + 1;
+      }
+      renderTarget();
     }
     renderLevelsTable();
     renderMineButton();
@@ -1316,9 +1378,12 @@
   });
 
   /* ---------- upgrade ---------- */
+  $("targetLevelInput").addEventListener("input", renderTarget);
   $("btnUpgradeCoins").addEventListener("click", function(){
     if(state.level >= 100) return;
-    var cost = coinPriceFor(state.level), next = state.level + 1;
+    var next = selectedTarget();
+    if(!validTarget(next)){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
+    var cost = coinPriceTo(state.level, next);
     if(!state.verified){
       openModal("التوثيق مطلوب أولاً",
         "رفع المستوى متاح <b>للموثّقين فقط</b>، سواء بعملات NIC أو بالدفع بـ TON. وثّق محفظتك بـ 0.06 TON من شاشة المحفظة أولاً.",
@@ -1333,7 +1398,7 @@
       "رح ينخصم <b>" + fmt(cost) + " NIC</b> من رصيدك، وتصبح مكافأة جلستك <b>" + fmt(rewardFor(next)) + " NIC</b> كل 24 ساعة بدل " + fmt(rewardFor(state.level)) + " NIC.",
       fmt(cost) + " NIC", "تأكيد الترقية", function(){
         if(API_BASE){
-          apiPost("/api/upgrade-coins", {}, function(){ toast("تمت الترقية إلى المستوى " + next + "!"); });
+          apiPost("/api/upgrade-coins", {target_level: next}, function(){ toast("تمت الترقية إلى المستوى " + next + "!"); });
           return;
         }
         state.balance -= cost;
@@ -1345,6 +1410,7 @@
   });
   $("btnUpgrade").addEventListener("click", function(){
     if(state.level >= 100) return;
+    if(!validTarget(selectedTarget())){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
     if(API_BASE){
       if(!state.verified){
         openModal("التوثيق مطلوب أولاً",
@@ -1357,7 +1423,7 @@
       if(!form.hidden) form.scrollIntoView({behavior:"smooth", block:"center"});
       return;
     }
-    var price = priceFor(state.level), next = state.level + 1;
+    var next = selectedTarget(), price = tonPriceTo(state.level, next);
     if(!state.verified){
       openModal("التوثيق مطلوب أولاً",
         "الترقية الفورية بـ TON متاحة <b>للموثّقين فقط</b>. وثّق محفظتك بـ 0.06 TON من شاشة المحفظة، أو رقِّ بعملات NIC من رصيدك.",
@@ -1714,10 +1780,11 @@
   });
   $("btnLevelPaySubmit").addEventListener("click", function(){
     var txHash = $("levelTxHash").value.trim();
-    var next = state.level + 1;
+    var next = selectedTarget();
+    if(!validTarget(next)){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
     var btn = this;
     btn.disabled = true; btn.textContent = "جارٍ التحقق من الدفعة…";
-    apiPost("/api/upgrade-ton", {tx_hash: txHash}, function(){
+    apiPost("/api/upgrade-ton", {tx_hash: txHash, target_level: next}, function(){
       $("levelTxHash").value = "";
       $("levelPayForm").hidden = true;
       toast("تمت الترقية إلى المستوى " + next + "!");
@@ -1856,7 +1923,17 @@
 ["حسابات غير محظورة وبلا اشتباه.", "Accounts that are not banned and not flagged."],
 ["الحسابات الموثّقة المحفظة فقط.", "Accounts with a verified wallet only."],
 ["لا توجد حسابات سليمة حاليًا", "No clean accounts right now"],
-["لا توجد حسابات موثّقة حاليًا", "No verified accounts right now"],];
+["لا توجد حسابات موثّقة حاليًا", "No verified accounts right now"],
+["بدك مستوى معيّن؟ اكتب رقمه", "Want a specific level? Enter its number"],
+["المستوى الهدف", "Target level"],
+["اكتب المستوى الهدف وبيطلع سعره فوراً، وبتشتريه دفعة وحدة.", "Enter the target level to see its price instantly and buy it in one go."],
+["الشراء إلى المستوى", "Buy up to Level"],
+["مباشرة", "directly"],
+["مستويات دفعة وحدة", "levels in one go"],
+["السعر فوراً:", "Price now:"],
+["مكافأة", "Reward"],
+["اختر مستوى أعلى من مستواك الحالي وحتى 100.", "Choose a level higher than your current level, up to 100."],
+["اختر مستوى أعلى من مستواك الحالي وحتى 100", "Choose a level higher than your current level, up to 100"]];
   DICT.sort(function(a,b){ return b[0].length - a[0].length; });
   var lang = "ar";
   try { lang = localStorage.getItem("nicotine_lang") || "ar"; } catch(e){}

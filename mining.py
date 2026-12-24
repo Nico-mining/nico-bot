@@ -585,30 +585,58 @@ class MiningStore:
             return None
         return self.level_upgrade_coin_base + self.level_upgrade_coin_step * (current_level - 1)
 
+    def valid_target_level(self, current_level: int, target_level) -> bool:
+        return (
+            isinstance(target_level, int) and not isinstance(target_level, bool)
+            and current_level < target_level <= self.max_level
+        )
+
+    def coin_price_to_level(self, current_level: int, target_level: int) -> float | None:
+        """مجموع أسعار NIC من الحالي للهدف: من 1 إلى 5 = 10+11+12+13 = 46."""
+        if not self.valid_target_level(current_level, target_level):
+            return None
+        return round(sum(
+            self.coin_price_for_next_level(level)
+            for level in range(current_level, target_level)
+        ), 6)
+
+    def ton_price_to_level(self, current_level: int, target_level: int) -> float | None:
+        """مجموع أسعار TON من الحالي للهدف: من 1 إلى 5 = 1+2+3+4 = 10."""
+        if not self.valid_target_level(current_level, target_level):
+            return None
+        return round(sum(
+            self.price_for_next_level(level)
+            for level in range(current_level, target_level)
+        ), 6)
+
     def upgrade_with_coins(
-        self, telegram_id: int, now: float | None = None
+        self, telegram_id: int, target_level: int | None = None,
+        now: float | None = None,
     ) -> tuple[bool, str, UserState]:
-        """Upgrade one level paying with earned coins; verified users only."""
+        """Upgrade to target_level (default: next) paying total NIC; verified only."""
         now = time.time() if now is None else now
         self.ensure_user(telegram_id, now=now)
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
-            cost = self.coin_price_for_next_level(row["level"])
+            target = row["level"] + 1 if target_level is None else target_level
+            cost = self.coin_price_to_level(row["level"], target)
             if self._row_banned(row):
                 result = (False, "banned")
             elif not row["verified_wallet"]:
                 result = (False, "not_verified")
-            elif cost is None:
+            elif row["level"] >= self.max_level:
                 result = (False, "max_level")
+            elif cost is None:
+                result = (False, "invalid_target")
             elif row["balance"] < cost:
                 result = (False, "insufficient_balance")
             else:
                 conn.execute(
-                    "UPDATE users SET balance = balance - ?, level = level + 1"
+                    "UPDATE users SET balance = balance - ?, level = ?"
                     " WHERE telegram_id = ?",
-                    (cost, telegram_id),
+                    (cost, target, telegram_id),
                 )
                 result = (True, "upgraded")
         return result[0], result[1], self.get_user(telegram_id)
@@ -1399,7 +1427,7 @@ class MiningStore:
 
     def auto_upgrade_with_ton(
         self, telegram_id: int, payment_key: str, expected_level: int,
-        now: float | None = None,
+        target_level: int | None = None, now: float | None = None,
     ) -> tuple[bool, str, int | None]:
         """ترقية مستوى بدفعة TON تحقق الخادم منها على الشبكة، ذريًا.
 
@@ -1423,7 +1451,10 @@ class MiningStore:
                 return False, "max_level", None
             if row["level"] != expected_level:
                 return False, "level_changed", None
-            price = self.price_for_next_level(row["level"])
+            target = expected_level + 1 if target_level is None else target_level
+            price = self.ton_price_to_level(row["level"], target)
+            if price is None:
+                return False, "invalid_target", None
             existing = conn.execute("SELECT tx_hash FROM payments").fetchall()
             if any(
                 (normalize_ton_hash(r["tx_hash"]) or r["tx_hash"]) == payment_key
@@ -1443,8 +1474,8 @@ class MiningStore:
                 conn.rollback()
                 return False, "tx_used", None
             conn.execute(
-                "UPDATE users SET level = level + 1 WHERE telegram_id = ?",
-                (telegram_id,),
+                "UPDATE users SET level = ? WHERE telegram_id = ?",
+                (target, telegram_id),
             )
             return True, "upgraded", int(cur.lastrowid)
 
@@ -1503,7 +1534,8 @@ class MiningStore:
             return True, "pending", int(cur.lastrowid)
 
     def submit_level_purchase(
-        self, telegram_id: int, tx_hash: str, now: float | None = None
+        self, telegram_id: int, tx_hash: str,
+        target_level: int | None = None, now: float | None = None,
     ) -> tuple[bool, str, int | None]:
         now = time.time() if now is None else now
         tx_hash = tx_hash.strip()
@@ -1516,9 +1548,12 @@ class MiningStore:
                 return False, "banned", None
             if not row["verified_wallet"]:
                 return False, "not_verified", None
-            price = self.price_for_next_level(row["level"])
-            if price is None:
+            if row["level"] >= self.max_level:
                 return False, "max_level", None
+            target = row["level"] + 1 if target_level is None else target_level
+            price = self.ton_price_to_level(row["level"], target)
+            if price is None:
+                return False, "invalid_target", None
             try:
                 cur = conn.execute(
                     "INSERT INTO payments"
@@ -1569,9 +1604,15 @@ class MiningStore:
             elif pay["purpose"] == "level":
                 if user["level"] >= self.max_level:
                     return False, "max_level"
+                # المبلغ المسجل هو مجموع الترقيات للهدف؛ استنتج الهدف منه
+                target = user["level"] + 1
+                for cand in range(user["level"] + 1, self.max_level + 1):
+                    total = self.ton_price_to_level(user["level"], cand)
+                    if total is not None and abs(total - (pay["amount_ton"] or 0)) < 1e-9:
+                        target = cand
                 conn.execute(
-                    "UPDATE users SET level = level + 1 WHERE telegram_id = ?",
-                    (pay["telegram_id"],),
+                    "UPDATE users SET level = ? WHERE telegram_id = ?",
+                    (target, pay["telegram_id"]),
                 )
             conn.execute(
                 "UPDATE payments SET status = 'approved', decided_at = ? WHERE id = ?",

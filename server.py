@@ -129,6 +129,7 @@ ERROR_MESSAGES = {
     "already_done": "عملت هالمهمة من قبل.",
     "not_verified": "لازم توثّق محفظتك أولًا.",
     "max_level": "وصلت لأعلى مستوى.",
+    "invalid_target": "المستوى الهدف غير صالح، اختر مستوى أعلى من مستواك الحالي وحتى 100.",
     "insufficient_balance": "رصيدك ما بيكفي.",
     "below_minimum": "المبلغ أقل من الحد الأدنى للسحب.",
     "already_verified": "محفظتك موثّقة أصلًا.",
@@ -310,9 +311,15 @@ def verification_memo(telegram_id: int) -> str:
     return f"NIC-{telegram_id}"
 
 
-def level_memo(telegram_id: int, level: int) -> str:
-    """تعليق دفعة شراء المستوى: يربط الدفعة بالحساب والمستوى المدفوع عنه."""
-    return f"NIC-LVL-{telegram_id}-{level}"
+def level_memo(telegram_id: int, level: int, target_level: int | None = None) -> str:
+    """تعليق دفعة شراء المستوى: يربط الدفعة بالحساب والمستوى الحالي والهدف.
+
+    للمستوى التالي فقط يبقى الشكل القديم NIC-LVL-<id>-<level>،
+    وللهدف الأبعد يُضاف الهدف: NIC-LVL-<id>-<level>-<target>.
+    """
+    if target_level is None or target_level == level + 1:
+        return f"NIC-LVL-{telegram_id}-{level}"
+    return f"NIC-LVL-{telegram_id}-{level}-{target_level}"
 
 
 def _memo_telegram_id(comment: str) -> int | None:
@@ -320,9 +327,14 @@ def _memo_telegram_id(comment: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _memo_level(comment: str) -> tuple[int, int] | None:
-    m = re.search(r"\bNIC-LVL-(\d+)-(\d+)\b", comment or "", re.IGNORECASE)
-    return (int(m.group(1)), int(m.group(2))) if m else None
+def _memo_level(comment: str) -> tuple[int, ...] | None:
+    m = re.search(
+        r"\bNIC-LVL-(\d+)-(\d+)(?:-(\d+))?\b", comment or "", re.IGNORECASE)
+    if not m:
+        return None
+    if m.group(3) is not None:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return (int(m.group(1)), int(m.group(2)))
 
 
 def _message_comment(msg: dict) -> str:
@@ -403,6 +415,7 @@ def find_ton_payment(
     *, telegram_id: int, user_wallet: str, owner_wallet: str,
     amount_ton: float, tx_hash: str = "", fetcher=None, now: float | None = None,
     level: int | None = None,
+    target_level: int | None = None,
 ) -> dict:
     """يجد دفعة TON صالحة على الشبكة أو يرفع TonVerifyError.
 
@@ -438,11 +451,16 @@ def find_ton_payment(
             memo_wrong_level = False
         else:
             parsed = _memo_level(payment["comment"])
-            memo_match = parsed == (telegram_id, level)
+            target = level + 1 if target_level is None else target_level
+            memo_match = parsed in (
+                (telegram_id, level, target),
+                # الشكل القديم صالح للمستوى التالي فقط
+                (telegram_id, level) if target == level + 1 else None,
+            )
             memo_other = parsed is not None and parsed[0] != telegram_id
             memo_wrong_level = (
                 parsed is not None and parsed[0] == telegram_id
-                and parsed[1] != level
+                and not memo_match
             )
         hash_match = bool(wanted_hash) and wanted_hash in (
             payment["message_hash"], payment["tx_hash"])
@@ -487,8 +505,8 @@ def find_verification_payment(**kwargs) -> dict:
     return find_ton_payment(**kwargs)
 
 
-def find_level_payment(*, level: int, **kwargs) -> dict:
-    return find_ton_payment(level=level, **kwargs)
+def find_level_payment(*, level: int, target_level: int | None = None, **kwargs) -> dict:
+    return find_ton_payment(level=level, target_level=target_level, **kwargs)
 
 
 def create_app(
@@ -741,6 +759,20 @@ def create_app(
     def body() -> dict:
         return request.get_json(silent=True) or {}
 
+    def target_level_from_body(current_level: int):
+        """المستوى الهدف من الجسم؛ None إن غاب، وFalse إن كان غير صالح الشكل."""
+        data = body()
+        raw = data.get("target_level", data.get("targetLevel"))
+        if raw is None or raw == "":
+            return current_level + 1
+        if isinstance(raw, bool):
+            return False
+        if isinstance(raw, str) and raw.strip().isdigit():
+            raw = int(raw.strip())
+        if not isinstance(raw, int):
+            return False
+        return raw
+
     # ---------- endpoints ----------
     @app.get("/health")
     def health():
@@ -931,17 +963,25 @@ def create_app(
         if err is not None:
             return err
         before = store.ensure_user(uid)
-        cost = store.coin_price_for_next_level(before.level)
-        ok, code, _ = store.upgrade_with_coins(uid)
-        return result_response(ok, code, uid, cost=cost if ok else None)
+        target = target_level_from_body(before.level)
+        if target is False:
+            return error("invalid_target")
+        cost = store.coin_price_to_level(before.level, target)
+        ok, code, _ = store.upgrade_with_coins(uid, target_level=target)
+        return result_response(
+            ok, code, uid, cost=cost if ok else None,
+            target_level=target if ok else None)
 
     @app.post("/api/upgrade-ton")
     def api_upgrade_ton():
         """شراء مستوى بـTON تلقائيًا: تحقق من الدفعة على الشبكة ثم ترقية فورية.
 
-        للموثّقين فقط؛ السعر = المستوى الحالي TON (1 حتى 99) ويُدفع
-        من المحفظة الموثّقة إلى محفظة الاستلام نفسها، بتعليق
-        NIC-LVL-<telegram_id>-<level> أو بهاش المعاملة في الجسم.
+        للموثّقين فقط؛ يمكن شراء مستوى هدف دفعة واحدة (target_level)
+        بسعر مجموع الترقيات بين الحالي والهدف (من 1 إلى 5 = 10 TON)،
+        ويُدفع من المحفظة الموثّقة إلى محفظة الاستلام نفسها، بتعليق
+        NIC-LVL-<telegram_id>-<level> للمستوى التالي أو
+        NIC-LVL-<telegram_id>-<level>-<target> للهدف الأبعد،
+        أو بهاش المعاملة في الجسم.
         """
         uid, err = auth_or_error()
         if err is not None:
@@ -952,15 +992,21 @@ def create_app(
             return error("banned")
         if not state.verified:
             return error("not_verified")
-        price = store.price_for_next_level(state.level)
-        if price is None:
+        if state.level >= store.max_level:
             return error("max_level")
+        target = target_level_from_body(state.level)
+        if target is False:
+            return error("invalid_target")
+        price = store.ton_price_to_level(state.level, target)
+        if price is None:
+            return error("invalid_target")
         if tx_hash and store.payment_key_used(tx_hash):
             return error("tx_used")
         try:
             payment = find_level_payment(
                 telegram_id=uid,
                 level=state.level,
+                target_level=target,
                 user_wallet=state.verified_wallet,
                 owner_wallet=app.config["OWNER_TON_WALLET"],
                 amount_ton=price,
@@ -970,11 +1016,13 @@ def create_app(
         except TonVerifyError as exc:
             return error(exc.code)
         ok, code, payment_id = store.auto_upgrade_with_ton(
-            uid, payment["message_hash"], expected_level=state.level
+            uid, payment["message_hash"], expected_level=state.level,
+            target_level=target,
         )
         return result_response(
             ok, code, uid, payment_id=payment_id,
             cost=price if ok else None,
+            target_level=target if ok else None,
         )
 
     @app.post("/api/withdraw")

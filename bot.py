@@ -208,7 +208,8 @@ async def level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
         lines.append(
             f"⬆️ ترقية بعملاتك: {coins(coin_price)} "
-            f"(رصيدك {coins(state.balance)}) — ابعت /upgrade_coins"
+            f"(رصيدك {coins(state.balance)}) — ابعت /upgrade_coins\n"
+            "أو اشترِ مستوى معيّن دفعة وحدة، مثال المستوى 5: /upgrade_coins 5"
         )
         lines.append(f"⚡ ترقية فورية بالدفع: {ton(price)}")
         if not state.verified:
@@ -260,15 +261,22 @@ async def verify(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def buy_level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.args:
-        await reply(update, "الصيغة: /buy_level <رقم المعاملة>")
+        await reply(update, "الصيغة: /buy_level <رقم المعاملة> [المستوى الهدف] — مثال: /buy_level <الرقم> 5")
         return
+    target = None
+    if len(context.args) > 1:
+        if not context.args[1].isdigit():
+            await reply(update, "المستوى الهدف لازم يكون رقمًا، مثال: /buy_level <رقم المعاملة> 5")
+            return
+        target = int(context.args[1])
     ok, code, payment_id = store.submit_level_purchase(
-        update.effective_user.id, context.args[0]
+        update.effective_user.id, context.args[0], target_level=target
     )
     messages = {
         "pending": f"📩 وصل طلب الترقية (رقم {payment_id}). رح تراجعه الإدارة بعد التحقق من الدفع.",
         "not_verified": "لازم توثّق محفظتك أولًا.",
         "max_level": "وصلت لأعلى مستوى 🏆",
+        "invalid_target": "المستوى الهدف غير صالح، اختر مستوى أعلى من مستواك الحالي وحتى 100.",
         "tx_used": "رقم المعاملة هاد مستخدم من قبل.",
         "banned": "تم حظر حسابك.",
     }
@@ -277,8 +285,15 @@ async def buy_level(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def upgrade_coins(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     state_before = store.ensure_user(update.effective_user.id)
-    cost = store.coin_price_for_next_level(state_before.level)
-    ok, code, state = store.upgrade_with_coins(update.effective_user.id)
+    target = state_before.level + 1
+    if context.args:
+        if not context.args[0].isdigit():
+            await reply(update, "الصيغة: /upgrade_coins [المستوى الهدف] — مثال: /upgrade_coins 5")
+            return
+        target = int(context.args[0])
+    cost = store.coin_price_to_level(state_before.level, target)
+    ok, code, state = store.upgrade_with_coins(
+        update.effective_user.id, target_level=target)
     if ok:
         text = (
             f"⬆️ مبروك! صرت بالمستوى {state.level}.\n"
@@ -287,11 +302,13 @@ async def upgrade_coins(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         )
     elif code == "max_level":
         text = "وصلت لأعلى مستوى 🏆"
+    elif code == "invalid_target":
+        text = "المستوى الهدف غير صالح، اختر مستوى أعلى من مستواك الحالي وحتى 100."
     elif code == "not_verified":
         text = "لازم توثّق محفظتك أولًا قبل رفع المستوى، سواء بـ NIC أو بـ TON."
     else:
         text = (
-            f"رصيدك ما بيكفي. الترقية للمستوى {state.level + 1} "
+            f"رصيدك ما بيكفي. الترقية للمستوى {target} "
             f"بتكلف {coins(cost or 0)} ورصيدك {coins(state.balance)}."
         )
     await reply(update, text)
