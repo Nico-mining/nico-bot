@@ -8,6 +8,7 @@
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://w.tads.me/widget.js" data-app="app_o7bpVDB61FP48i58"></script>
+<script src="https://js.onclckvd.com/in-stream-ad-admanager/tma.js"></script>
 <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -674,6 +675,7 @@
       <div class="ads-reward num ltr">+0.05 <small>NIC</small></div>
       <div class="ads-progress" id="adsProgress" role="progressbar" aria-label="تقدّم لفّة العجلة" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i></div>
       <button class="btn-ad" id="btnWatchTadsAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchTadsAdText">مشاهدة إعلان · +0.05 NIC</span></button>
+      <button class="btn-ad" id="btnWatchOnclickaAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchOnclickaAdText">مشاهدة إعلان فيديو · +0.05 NIC</span></button>
       <p class="ads-condition" id="adsRemaining">شرط: شاهد الإعلان حتى النهاية</p>
       
     </div>
@@ -696,6 +698,8 @@
         <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
         <div class="stat"><div class="v num" id="adminTadsToday">—</div><div class="k">TADS اليوم</div></div>
         <div class="stat"><div class="v num" id="adminTadsTotal">—</div><div class="k">مجموع TADS</div></div>
+        <div class="stat"><div class="v num" id="adminOnclickaToday">—</div><div class="k">OnClicka اليوم</div></div>
+        <div class="stat"><div class="v num" id="adminOnclickaTotal">—</div><div class="k">مجموع OnClicka</div></div>
       </div>
       <div class="shield-box" id="adminShieldBox">
         <h3>🛡️ درع الحماية من الحسابات الوهمية</h3>
@@ -1024,6 +1028,8 @@
     $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
     $("adminTadsToday").textContent = fmt(st.tads_today || 0);
     $("adminTadsTotal").textContent = fmt(st.tads_total || 0);
+    $("adminOnclickaToday").textContent = fmt(st.onclicka_today || 0);
+    $("adminOnclickaTotal").textContent = fmt(st.onclicka_total || 0);
     var sh = st.shield || st;
     $("shieldSummary").textContent = "مشتبهون: " + fmt(sh.flagged_users || 0)
       + " · محظورون: " + fmt(sh.banned_users || 0)
@@ -1751,6 +1757,7 @@
     }
     if(!state.adsWatching){
       $("btnWatchTadsAd").disabled = false;
+      $("btnWatchOnclickaAd").disabled = false;
       $("adsStatus").textContent = "متاح";
       $("adsStatus").className = "mine-status on";
     }
@@ -1794,6 +1801,42 @@
     }).then(function(controller){ TadsController = controller; return controller; });
     ready.then(function(controller){ return controller.showAd(); }).catch(function(){
       if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
+    });
+  });
+
+  var onclickaShow = null;
+  var onclickaRewarded = false;
+  function resetOnclickaButton(){
+    state.adsWatching = false;
+    $("btnWatchOnclickaAd").disabled = false;
+    $("btnWatchOnclickaAdText").textContent = "مشاهدة إعلان فيديو · +0.05 NIC";
+  }
+  function grantOnclickaReward(){
+    if(onclickaRewarded) return;
+    onclickaRewarded = true;
+    resetOnclickaButton();
+    if(API_BASE){
+      apiPost("/api/ad", {source: "onclicka"}, function(data){
+        loadAdminStats();
+        toast(data && data.spin_awarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
+      });
+      return;
+    }
+    state.adsWatched++; state.adsTotal++;
+    var spinAwarded = state.adsTotal % 5 === 0;
+    state.adsUntilNextSpin = 5 - (state.adsTotal % 5);
+    if(spinAwarded){ state.extraSpins++; renderExtraSpins(); tickWheel(); }
+    renderAds();
+    addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
+  }
+  $("btnWatchOnclickaAd").addEventListener("click", function(){
+    if(state.adsWatching) return;
+    if(!window.initCdTma){ toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); return; }
+    state.adsWatching = true; onclickaRewarded = false; this.disabled = true;
+    $("btnWatchOnclickaAdText").textContent = "جارٍ عرض الإعلان…";
+    var ready = onclickaShow ? Promise.resolve(onclickaShow) : window.initCdTma({id: 6157552}).then(function(show){ onclickaShow = show; return show; });
+    ready.then(function(show){ return show(); }).then(function(){ grantOnclickaReward(); }).catch(function(){
+      if(!onclickaRewarded){ resetOnclickaButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
     });
   });
 
