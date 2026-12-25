@@ -677,7 +677,6 @@
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +0.05 NIC</span></button>
       <button class="btn-ad" id="btnWatchTadsAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchTadsAdText">مشاهدة إعلان TADS · +0.05 NIC</span></button>
       <p class="ads-condition" id="adsRemaining">شرط: شاهد الإعلان حتى النهاية</p>
-      <div id="tads-container-14632" style="margin-top:10px"></div>
       
     </div>
   </section>
@@ -2209,13 +2208,6 @@
   observer.observe(document.body, {childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["placeholder","aria-label","title","alt"]});
   apply();
 })();
-</script>
-<script>
-  if (window.tads && tads.ads) {
-    tads.ads.init({placement: 14632, type: 'STATIC', onClickReward: function(adId) {}, onAdsNotFound: function() {}})
-      .then(function(controller) { return controller.loadAd().then(function() { return controller.showAd(); }); })
-      .catch(function() {});
-  }
 </script>
 </body>
 </html>
