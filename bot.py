@@ -558,6 +558,7 @@ async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "the amount returns to your balance."
         ),
         "not_verified": "Withdrawals are for verified users only.",
+        "withdrawal_not_open": "Withdrawals open on January 15, 2027.",
         "below_minimum": f"Minimum withdrawal is {coins(store.min_withdrawal)}.",
         "insufficient_balance": (
             f"Your balance is not enough. Your balance: {coins(state.balance)}"

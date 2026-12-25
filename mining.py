@@ -77,6 +77,15 @@ BOT_COMMANDS = (
 # (يغطي من فاته التنبيه لأن تسجيله سبق /start أو تأخر نشر الخادم).
 NEW_USER_ALERT_BACKFILL_GRACE_SECONDS = 24 * 3600
 
+# فتح السحب المعلن: بداية 15 يناير 2027 بتوقيت دمشق.
+# قبل هذا الوقت تُرفض كل طلبات السحب من الخادم نفسه، لا من الواجهة فقط.
+try:
+    WITHDRAWAL_OPEN_AT = datetime(
+        2027, 1, 15, tzinfo=ZoneInfo("Asia/Damascus")
+    ).timestamp()
+except ZoneInfoNotFoundError:  # pragma: no cover
+    WITHDRAWAL_OPEN_AT = 1799960400.0  # 2027-01-14T21:00:00Z
+
 # قناة المشروع الافتراضية: تعمل مهمة الانضمام دون ضبط CHANNEL_URL،
 # والمتغير يبقى لتجاوز الرابط عند الحاجة فقط.
 DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
@@ -319,6 +328,7 @@ class MiningStore:
         max_level: int = 100,
         referral_wheel_spins: int = 2,
         min_withdrawal: float = 30.0,
+        withdrawal_open_at: float = WITHDRAWAL_OPEN_AT,
         verification_ton: float = 0.06,
         verification_reward: float = 1.0,
         level_price_start_ton: float = 0.5,
@@ -360,6 +370,7 @@ class MiningStore:
         self.max_level = max_level
         self.referral_wheel_spins = referral_wheel_spins
         self.min_withdrawal = min_withdrawal
+        self.withdrawal_open_at = withdrawal_open_at
         self.verification_ton = verification_ton
         self.verification_reward = verification_reward
         self.level_price_start_ton = level_price_start_ton
@@ -2322,6 +2333,8 @@ class MiningStore:
             elif "is_flagged" in row.keys() and row["is_flagged"]:
                 # مشتبه: السحب مجمّد حتى مراجعة الإدارة (لا حظر تلقائي)
                 result = (False, "withdrawal_frozen", None)
+            elif now < self.withdrawal_open_at:
+                result = (False, "withdrawal_not_open", None)
             elif not row["verified_wallet"]:
                 result = (False, "not_verified", None)
             elif amount < self.min_withdrawal:

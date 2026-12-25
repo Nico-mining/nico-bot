@@ -134,6 +134,7 @@ ERROR_MESSAGES = {
     "invalid_target": "المستوى الهدف غير صالح، اختر مستوى أعلى من مستواك الحالي وحتى 100.",
     "insufficient_balance": "رصيدك ما بيكفي.",
     "below_minimum": "المبلغ أقل من الحد الأدنى للسحب.",
+    "withdrawal_not_open": "السحب يفتح في 15 يناير 2027.",
     "withdrawal_frozen": "سحبك مجمّد مؤقتًا لمراجعة الإدارة بسبب اشتباه بإحالات وهمية. تواصل مع الإدارة.",
     "already_verified": "محفظتك موثّقة أصلًا.",
     "wallet_used": "هالمحفظة مربوطة بحساب ثاني.",
@@ -151,7 +152,7 @@ ERROR_MESSAGES = {
 }
 
 # رموز تُرجع 403 بدل 400
-FORBIDDEN_CODES = {"not_verified", "forbidden", "banned", "withdrawal_frozen"}
+FORBIDDEN_CODES = {"not_verified", "forbidden", "banned", "withdrawal_frozen", "withdrawal_not_open"}
 
 
 def env_float(name: str, default: float) -> float:
@@ -1590,6 +1591,10 @@ def create_app(
                         "not_verified": (
                             "Withdrawals are for verified users only. "
                             "Verify your wallet first in the app."
+                        ),
+                        "withdrawal_not_open": (
+                            "⏳ Withdrawals open on January 15, 2027. "
+                            "Your balance stays safe until then."
                         ),
                         "below_minimum": (
                             "Minimum withdrawal is "
