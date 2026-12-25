@@ -509,6 +509,8 @@
     </div>
 
 
+    <div id="tads-container-14632"></div>
+
     <div class="stage" aria-hidden="true">
       <span class="spark s1"></span><span class="spark pink s2"></span><span class="spark gold s3"></span>
       <span class="spark lime s4"></span><span class="spark pink s5"></span><span class="spark gold s6"></span>
@@ -2160,6 +2162,18 @@
   observer.observe(document.body, {childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["placeholder","aria-label","title","alt"]});
   apply();
 })();
+</script>
+<script>
+  if (window.tads && tads.ads) {
+    tads.ads.init({
+      placement: 14632,
+      type: 'STATIC',
+      onClickReward: function(adId) {},
+      onAdsNotFound: function() {}
+    }).then(function(controller) {
+      return controller.loadAd().then(function() { return controller.showAd(); });
+    }).catch(function() {});
+  }
 </script>
 </body>
 </html>
