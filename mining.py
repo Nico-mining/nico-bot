@@ -177,15 +177,33 @@ class _Connection:
         return _Cursor(cur, lastrowid=lastrowid)
 
     def commit(self) -> None:
+        # اتصالات PostgreSQL تعمل autocommit للقراءات، لكن _tx يفتح
+        # BEGIN يدويًا. في psycopg2 لا يرسل raw.commit() أمر COMMIT
+        # عند autocommit، فتبقى الكتابات غير ملتزمة وتختفي لاحقًا.
+        # لذلك ننهي المعاملة اليدوية بأمر SQL صريح دائمًا.
         try:
-            self._raw.commit()
+            if self.postgres:
+                cur = self._raw.cursor()
+                try:
+                    cur.execute("COMMIT")
+                finally:
+                    cur.close()
+            else:
+                self._raw.commit()
         except BaseException as exc:
             self._mark_broken(exc)
             raise
 
     def rollback(self) -> None:
         try:
-            self._raw.rollback()
+            if self.postgres:
+                cur = self._raw.cursor()
+                try:
+                    cur.execute("ROLLBACK")
+                finally:
+                    cur.close()
+            else:
+                self._raw.rollback()
         except BaseException as exc:
             self._mark_broken(exc)
             raise
@@ -393,6 +411,19 @@ class MiningStore:
                 raw, returned_at = self._pg_pool.pop()
             if getattr(raw, "closed", 0):
                 continue
+            try:
+                if (
+                    raw.get_transaction_status()
+                    != psycopg2.extensions.TRANSACTION_STATUS_IDLE
+                ):
+                    raw.close()
+                    continue
+            except Exception:
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                continue
             if time.monotonic() - returned_at > 30:
                 # اتصال خامل طويلًا قد تكون Neon/الشبكة أغلقته بصمت
                 # (خصوصًا بعد نوم Render): تحقق سريع واحد هنا أرخص
@@ -422,11 +453,14 @@ class MiningStore:
             return
         try:
             # لا نعيد اتصالًا بمعاملة مفتوحة إلى المجمّع أبدًا.
+            # raw.rollback() لا يرسل ROLLBACK مع autocommit، لذا
+            # نغلق أي اتصال غير idle بدل تجميعه ملوثًا.
             if (
                 raw.get_transaction_status()
                 != psycopg2.extensions.TRANSACTION_STATUS_IDLE
             ):
-                raw.rollback()
+                raw.close()
+                return
         except Exception:
             try:
                 raw.close()
