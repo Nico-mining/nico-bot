@@ -1009,7 +1009,7 @@ def create_app(
         uid, err = auth_or_error()
         if err is not None:
             return err
-        ok, code, watched, _ = store.watch_ad(uid)
+        ok, code, watched, _ = store.watch_ad(uid, source=body().get("source", "adsgram"))
         return result_response(
             ok, code, uid, ads_watched=watched,
             reward=store.ad_reward if ok else 0,

@@ -599,6 +599,14 @@ class MiningStore:
                 PRIMARY KEY (telegram_id, "day")
             )""",
             f"""
+            CREATE TABLE IF NOT EXISTS ad_views_by_source (
+                telegram_id {int_id} NOT NULL,
+                "day" TEXT NOT NULL,
+                source TEXT NOT NULL,
+                "count" INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (telegram_id, "day", source)
+            )""",
+            f"""
             CREATE TABLE IF NOT EXISTS user_tasks (
                 telegram_id {int_id} NOT NULL,
                 task_id {int_id} NOT NULL,
@@ -1296,6 +1304,12 @@ class MiningStore:
                      WHERE "day" = ?) AS ads_today,
                     (SELECT COALESCE(SUM("count"), 0) FROM ad_views)
                         AS ads_total,
+                    (SELECT COALESCE(SUM("count"), 0)
+                     FROM ad_views_by_source
+                     WHERE "day" = ? AND source = 'tads') AS tads_today,
+                    (SELECT COALESCE(SUM("count"), 0)
+                     FROM ad_views_by_source
+                     WHERE source = 'tads') AS tads_total,
                     (SELECT COUNT(*) FROM users f
                      JOIN users r ON r.telegram_id = f.referred_by
                      WHERE f.verified_wallet IS NOT NULL
@@ -1308,7 +1322,7 @@ class MiningStore:
                        AND verified_wallet IS NULL)
                         AS unverified_referrals
                 """,
-                (self._day_key(now),),
+                (self._day_key(now), self._day_key(now)),
             ).fetchone()
         return {
             "total_users": int(row["total_users"]),
@@ -1320,6 +1334,10 @@ class MiningStore:
             "flagged_users": int(row["flagged_users"]),
             "ads_today": int(row["ads_today"] or 0),
             "ads_total": int(row["ads_total"] or 0),
+            "tads_today": int(row["tads_today"] or 0),
+            "tads_total": int(row["tads_total"] or 0),
+            "adsgram_today": max(0, int(row["ads_today"] or 0) - int(row["tads_today"] or 0)),
+            "adsgram_total": max(0, int(row["ads_total"] or 0) - int(row["tads_total"] or 0)),
             "held_referral_bonuses": int(row["held_referral_bonuses"] or 0),
             "frozen_spins": int(row["held_referral_bonuses"] or 0)
             * self.referral_wheel_spins,
@@ -1514,7 +1532,7 @@ class MiningStore:
                           now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
         limit_sql = " LIMIT ?" if limit is not None else ""
-        params: tuple = (self._day_key(now), now - 24 * 3600.0) + (
+        params: tuple = (self._day_key(now), self._day_key(now), now - 24 * 3600.0) + (
             (limit,) if limit is not None else ()
         )
         with self._connect() as conn:
@@ -1535,6 +1553,14 @@ class MiningStore:
                        COALESCE((SELECT SUM(a."count") FROM ad_views a
                                  WHERE a.telegram_id = u.telegram_id), 0)
                            AS ads_total,
+                       COALESCE((SELECT s."count" FROM ad_views_by_source s
+                                 WHERE s.telegram_id = u.telegram_id
+                                   AND s."day" = ? AND s.source = 'tads'), 0)
+                           AS tads_today,
+                       COALESCE((SELECT SUM(s."count") FROM ad_views_by_source s
+                                 WHERE s.telegram_id = u.telegram_id
+                                   AND s.source = 'tads'), 0)
+                           AS tads_total,
                        (SELECT COUNT(*) FROM users r
                         WHERE r.referred_by = u.telegram_id
                           AND r.verified_wallet IS NULL)
@@ -1566,6 +1592,10 @@ class MiningStore:
             d["is_flagged"] = bool(d["is_flagged"])
             d["ads_today"] = int(d.get("ads_today") or 0)
             d["ads_total"] = int(d.get("ads_total") or 0)
+            d["tads_today"] = int(d.get("tads_today") or 0)
+            d["tads_total"] = int(d.get("tads_total") or 0)
+            d["adsgram_today"] = max(0, d["ads_today"] - d["tads_today"])
+            d["adsgram_total"] = max(0, d["ads_total"] - d["tads_total"])
             d["id"] = d["telegram_id"]
             d["unverified_referrals"] = int(d.get("unverified_referrals") or 0)
             d["unverified_referrals_24h"] = int(
@@ -1793,7 +1823,8 @@ class MiningStore:
         return self.ad_spin_every - (total % self.ad_spin_every)
 
     def watch_ad(
-        self, telegram_id: int, now: float | None = None
+        self, telegram_id: int, now: float | None = None,
+        source: str = "adsgram",
     ) -> tuple[bool, str, int, UserState]:
         """Credit 0.05 coin for an ad view; ads are unlimited.
 
@@ -1804,6 +1835,7 @@ class MiningStore:
         this records the claim. There is no daily cap.
         """
         now = time.time() if now is None else now
+        source = source if source in ("adsgram", "tads") else "adsgram"
         self.ensure_user(telegram_id, now=now)
         result: tuple[bool, str, int] | None = None
         with self._tx() as conn:
@@ -1828,6 +1860,13 @@ class MiningStore:
                     'INSERT INTO ad_views (telegram_id, "day", "count") VALUES (?, ?, 1)'
                     ' ON CONFLICT(telegram_id, "day") DO UPDATE SET "count" = ad_views."count" + 1',
                     (telegram_id, self._day_key(now)),
+                )
+                conn.execute(
+                    'INSERT INTO ad_views_by_source'
+                    ' (telegram_id, "day", source, "count") VALUES (?, ?, ?, 1)'
+                    ' ON CONFLICT(telegram_id, "day", source)'
+                    ' DO UPDATE SET "count" = ad_views_by_source."count" + 1',
+                    (telegram_id, self._day_key(now), source),
                 )
                 spin_awarded = (watched_total + 1) % self.ad_spin_every == 0
                 conn.execute(

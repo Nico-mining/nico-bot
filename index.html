@@ -696,8 +696,10 @@
         <div class="stat"><div class="v num" id="adminPendingVerifications">—</div><div class="k">طلبات توثيق معلّقة</div></div>
         <div class="stat"><div class="v num ltr" id="adminFlaggedBanned">—</div><div class="k">مشتبهون / محظورون</div></div>
         <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
-        <div class="stat"><div class="v num" id="adminAdsToday">—</div><div class="k">إعلانات اليوم</div></div>
-        <div class="stat"><div class="v num" id="adminAdsTotal">—</div><div class="k">مجموع الإعلانات</div></div>
+        <div class="stat"><div class="v num" id="adminAdsgramToday">—</div><div class="k">AdsGram اليوم</div></div>
+        <div class="stat"><div class="v num" id="adminAdsgramTotal">—</div><div class="k">مجموع AdsGram</div></div>
+        <div class="stat"><div class="v num" id="adminTadsToday">—</div><div class="k">TADS اليوم</div></div>
+        <div class="stat"><div class="v num" id="adminTadsTotal">—</div><div class="k">مجموع TADS</div></div>
       </div>
       <div class="shield-box" id="adminShieldBox">
         <h3>🛡️ درع الحماية من الحسابات الوهمية</h3>
@@ -1024,8 +1026,10 @@
     $("adminPendingVerifications").textContent = fmt(st.pending_verifications || 0);
     $("adminFlaggedBanned").textContent = fmt(st.flagged_users || 0) + " / " + fmt(st.banned_users || 0);
     $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
-    $("adminAdsToday").textContent = fmt(st.ads_today || 0);
-    $("adminAdsTotal").textContent = fmt(st.ads_total || 0);
+    $("adminAdsgramToday").textContent = fmt(st.adsgram_today != null ? st.adsgram_today : (st.ads_today || 0));
+    $("adminAdsgramTotal").textContent = fmt(st.adsgram_total != null ? st.adsgram_total : (st.ads_total || 0));
+    $("adminTadsToday").textContent = fmt(st.tads_today || 0);
+    $("adminTadsTotal").textContent = fmt(st.tads_total || 0);
     var sh = st.shield || st;
     $("shieldSummary").textContent = "مشتبهون: " + fmt(sh.flagged_users || 0)
       + " · محظورون: " + fmt(sh.banned_users || 0)
@@ -1802,7 +1806,7 @@
     $("btnWatchTadsAd").disabled = false;
     $("btnWatchTadsAdText").textContent = "مشاهدة إعلان TADS · +0.05 NIC";
     if(API_BASE){
-      apiPost("/api/ad", {}, function(data){
+      apiPost("/api/ad", {source: "tads"}, function(data){
         loadAdminStats();
         toast(data && data.spin_awarded
           ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!"
