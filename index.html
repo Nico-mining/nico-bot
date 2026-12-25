@@ -854,7 +854,7 @@
     mineEnd: 0, sessionReward: 10,
     dailyEnd: 0, dailyStreak: 0, channelDone: false, channelOpened: false, channelClaiming: false, lastApiWarmAt: 0, wheelEnd: 0, wheelSpinning: false, wheelRotation: 0,
     extraSpins: 0, adsWatched: 0, adsTotal: 0, adsUntilNextSpin: 5, adsWatching: false, apiTasks: [],
-    isAdmin: false, isBanned: false, adminStatsLoaded: false, adminTab: "clean",
+    isAdmin: false, isBanned: false, adminStatsLoaded: false, adminStatsLoading: false, adminTab: "clean",
     adminLists: {flagged: [], banned: [], clean: [], verified: []},
     baseLevelMemo: ""
   };
@@ -996,6 +996,7 @@
   }
   function apiFetch(path, method, body){
     return fetch(API_BASE + path, {
+      cache: "no-store",
       method: method || "GET",
       headers: {"Content-Type": "application/json", "X-Telegram-Init-Data": tgInitData()},
       body: body ? JSON.stringify(body) : undefined
@@ -1029,13 +1030,15 @@
       + " · إحالات غير موثّقة: " + fmt(sh.unverified_referrals || 0);
   }
   function loadAdminStats(){
-    if(state.adminStatsLoaded) return;
-    state.adminStatsLoaded = true;
+    if(!state.isAdmin || state.adminStatsLoading) return;
+    state.adminStatsLoading = true;
     apiFetch("/api/admin/stats").then(function(d){
+      state.adminStatsLoaded = true;
       applyAdminStats(d.stats || {});
       $("adminCard").hidden = false;
       loadAdminCategories();
-    }).catch(function(){ $("adminCard").hidden = true; });
+    }).catch(function(){ if(!state.adminStatsLoaded) $("adminCard").hidden = true; })
+      .finally(function(){ state.adminStatsLoading = false; });
   }
   document.addEventListener("click", function(e){
     var btn = e.target.closest ? e.target.closest("#btnScanFake") : null;
@@ -1281,6 +1284,7 @@
   /* ---------- navigation ---------- */
   function showScreen(name){
     if(name === "tasks") warmApiServer();
+    if(name === "wallet") loadAdminStats();
     var screens = document.querySelectorAll(".screen");
     for(var i=0;i<screens.length;i++) screens[i].classList.remove("active");
     $("screen-"+name).classList.add("active");
@@ -1763,6 +1767,7 @@
       state.adsWatching = false;
       if(API_BASE){
         apiPost("/api/ad", {}, function(data){
+          loadAdminStats();
           toast(data && data.spin_awarded
             ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!"
             : "انتهى الإعلان: +0.05 NIC");
