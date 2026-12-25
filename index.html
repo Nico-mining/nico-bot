@@ -677,6 +677,7 @@
       <button class="btn-ad" id="btnWatchAd" type="button"><svg><use href="#i-ad"/></svg><span id="btnWatchAdText">مشاهدة إعلان · +0.05 NIC</span></button>
       <button class="btn-ad" id="btnWatchTadsAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchTadsAdText">مشاهدة إعلان TADS · +0.05 NIC</span></button>
       <p class="ads-condition" id="adsRemaining">شرط: شاهد الإعلان حتى النهاية</p>
+      <div id="tads-container-14632" style="margin-top:10px"></div>
       
     </div>
   </section>
@@ -1808,21 +1809,16 @@
     if(API_BASE){
       apiPost("/api/ad", {source: "tads"}, function(data){
         loadAdminStats();
-        toast(data && data.spin_awarded
-          ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!"
-          : "انتهى الإعلان: +0.05 NIC");
+        toast(data && data.spin_awarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
       });
       return;
     }
-    state.adsWatched = state.adsWatched + 1;
-    state.adsTotal = state.adsTotal + 1;
+    state.adsWatched++; state.adsTotal++;
     var spinAwarded = state.adsTotal % 5 === 0;
     state.adsUntilNextSpin = 5 - (state.adsTotal % 5);
-    if(spinAwarded){ state.extraSpins = state.extraSpins + 1; renderExtraSpins(); tickWheel(); }
+    if(spinAwarded){ state.extraSpins++; renderExtraSpins(); tickWheel(); }
     renderAds();
-    addBalance(0.05, spinAwarded
-      ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!"
-      : "انتهى الإعلان: +0.05 NIC");
+    addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
   }
   function resetTadsButton(){
     state.adsWatching = false;
@@ -1832,18 +1828,14 @@
   $("btnWatchTadsAd").addEventListener("click", function(){
     if(state.adsWatching) return;
     if(!window.tads || !tads.ads){ toast("الإعلانات تعمل داخل تيليجرام فقط"); return; }
-    state.adsWatching = true;
-    tadsRewarded = false;
-    this.disabled = true;
+    state.adsWatching = true; tadsRewarded = false; this.disabled = true;
     $("btnWatchTadsAdText").textContent = "جارٍ عرض الإعلان…";
-    var show = function(controller){ return controller.showAd(); };
     var ready = TadsController ? Promise.resolve(TadsController) : tads.ads.init({
-      placement: 14638,
-      type: "FULLSCREEN_REWARDED",
+      placement: 14638, type: "FULLSCREEN_REWARDED",
       onShowReward: function(adId){ grantTadsReward(); },
       onAdsNotFound: function(){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
     }).then(function(controller){ TadsController = controller; return controller; });
-    ready.then(show).catch(function(){
+    ready.then(function(controller){ return controller.showAd(); }).catch(function(){
       if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
     });
   });
@@ -2217,6 +2209,13 @@
   observer.observe(document.body, {childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["placeholder","aria-label","title","alt"]});
   apply();
 })();
+</script>
+<script>
+  if (window.tads && tads.ads) {
+    tads.ads.init({placement: 14632, type: 'STATIC', onClickReward: function(adId) {}, onAdsNotFound: function() {}})
+      .then(function(controller) { return controller.loadAd().then(function() { return controller.showAd(); }); })
+      .catch(function() {});
+  }
 </script>
 </body>
 </html>
