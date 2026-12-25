@@ -7,7 +7,6 @@
 <link rel="icon" href="data:,">
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://w.tads.me/widget.js" data-app="app_o7bpVDB61FP48i58"></script>
 <script src="https://js.onclckvd.com/in-stream-ad-admanager/tma.js"></script>
 <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -674,7 +673,6 @@
       </div>
       <div class="ads-reward num ltr">+0.05 <small>NIC</small></div>
       <div class="ads-progress" id="adsProgress" role="progressbar" aria-label="تقدّم لفّة العجلة" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i></div>
-      <button class="btn-ad" id="btnWatchTadsAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchTadsAdText">مشاهدة إعلان · +0.05 NIC</span></button>
       <button class="btn-ad" id="btnWatchOnclickaAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchOnclickaAdText">مشاهدة إعلان فيديو · +0.05 NIC</span></button>
       <p class="ads-condition" id="adsRemaining">شرط: شاهد الإعلان حتى النهاية</p>
       
@@ -1756,54 +1754,11 @@
       bar.setAttribute("aria-valuenow", filled);
     }
     if(!state.adsWatching){
-      $("btnWatchTadsAd").disabled = false;
       $("btnWatchOnclickaAd").disabled = false;
       $("adsStatus").textContent = "متاح";
       $("adsStatus").className = "mine-status on";
     }
   }
-  var TadsController = null;
-  var tadsRewarded = false;
-  function grantTadsReward(){
-    if(tadsRewarded) return;
-    tadsRewarded = true;
-    state.adsWatching = false;
-    $("btnWatchTadsAd").disabled = false;
-    $("btnWatchTadsAdText").textContent = "مشاهدة إعلان · +0.05 NIC";
-    if(API_BASE){
-      apiPost("/api/ad", {source: "tads"}, function(data){
-        loadAdminStats();
-        toast(data && data.spin_awarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
-      });
-      return;
-    }
-    state.adsWatched++; state.adsTotal++;
-    var spinAwarded = state.adsTotal % 5 === 0;
-    state.adsUntilNextSpin = 5 - (state.adsTotal % 5);
-    if(spinAwarded){ state.extraSpins++; renderExtraSpins(); tickWheel(); }
-    renderAds();
-    addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
-  }
-  function resetTadsButton(){
-    state.adsWatching = false;
-    $("btnWatchTadsAd").disabled = false;
-    $("btnWatchTadsAdText").textContent = "مشاهدة إعلان · +0.05 NIC";
-  }
-  $("btnWatchTadsAd").addEventListener("click", function(){
-    if(state.adsWatching) return;
-    if(!window.tads || !tads.ads){ toast("الإعلانات تعمل داخل تيليجرام فقط"); return; }
-    state.adsWatching = true; tadsRewarded = false; this.disabled = true;
-    $("btnWatchTadsAdText").textContent = "جارٍ عرض الإعلان…";
-    var ready = TadsController ? Promise.resolve(TadsController) : tads.ads.init({
-      placement: 14638, type: "FULLSCREEN_REWARDED",
-      onShowReward: function(adId){ grantTadsReward(); },
-      onAdsNotFound: function(){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
-    }).then(function(controller){ TadsController = controller; return controller; });
-    ready.then(function(controller){ return controller.showAd(); }).catch(function(){
-      if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
-    });
-  });
-
   var onclickaShow = null;
   var onclickaRewarded = false;
   function resetOnclickaButton(){
