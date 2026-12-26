@@ -1316,6 +1316,12 @@ class MiningStore:
                     (SELECT COALESCE(SUM("count"), 0)
                      FROM ad_views_by_source
                      WHERE source = 'onclicka') AS onclicka_total,
+                    (SELECT COALESCE(SUM("count"), 0)
+                     FROM ad_views_by_source
+                     WHERE "day" = ? AND source = 'gigapub') AS gigapub_today,
+                    (SELECT COALESCE(SUM("count"), 0)
+                     FROM ad_views_by_source
+                     WHERE source = 'gigapub') AS gigapub_total,
                     (SELECT COUNT(*) FROM users f
                      JOIN users r ON r.telegram_id = f.referred_by
                      WHERE f.verified_wallet IS NOT NULL
@@ -1328,7 +1334,7 @@ class MiningStore:
                        AND verified_wallet IS NULL)
                         AS unverified_referrals
                 """,
-                (self._day_key(now), self._day_key(now), self._day_key(now)),
+                (self._day_key(now), self._day_key(now), self._day_key(now), self._day_key(now)),
             ).fetchone()
         return {
             "total_users": int(row["total_users"]),
@@ -1344,8 +1350,10 @@ class MiningStore:
             "tads_total": int(row["tads_total"] or 0),
             "onclicka_today": int(row["onclicka_today"] or 0),
             "onclicka_total": int(row["onclicka_total"] or 0),
-            "adsgram_today": max(0, int(row["ads_today"] or 0) - int(row["tads_today"] or 0) - int(row["onclicka_today"] or 0)),
-            "adsgram_total": max(0, int(row["ads_total"] or 0) - int(row["tads_total"] or 0) - int(row["onclicka_total"] or 0)),
+            "gigapub_today": int(row["gigapub_today"] or 0),
+            "gigapub_total": int(row["gigapub_total"] or 0),
+            "adsgram_today": max(0, int(row["ads_today"] or 0) - int(row["tads_today"] or 0) - int(row["onclicka_today"] or 0) - int(row["gigapub_today"] or 0)),
+            "adsgram_total": max(0, int(row["ads_total"] or 0) - int(row["tads_total"] or 0) - int(row["onclicka_total"] or 0) - int(row["gigapub_total"] or 0)),
             "held_referral_bonuses": int(row["held_referral_bonuses"] or 0),
             "frozen_spins": int(row["held_referral_bonuses"] or 0)
             * self.referral_wheel_spins,
@@ -1843,7 +1851,7 @@ class MiningStore:
         this records the claim. There is no daily cap.
         """
         now = time.time() if now is None else now
-        source = source if source in ("adsgram", "tads", "onclicka") else "adsgram"
+        source = source if source in ("adsgram", "tads", "onclicka", "gigapub") else "adsgram"
         self.ensure_user(telegram_id, now=now)
         result: tuple[bool, str, int] | None = None
         with self._tx() as conn:

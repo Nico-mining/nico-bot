@@ -7,7 +7,7 @@
 <link rel="icon" href="data:,">
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://js.onclckvd.com/in-stream-ad-admanager/tma.js"></script>
+<script src="https://ad.gigapub.tech/script?id=9991"></script>
 <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -673,7 +673,7 @@
       </div>
       <div class="ads-reward num ltr">+0.05 <small>NIC</small></div>
       <div class="ads-progress" id="adsProgress" role="progressbar" aria-label="تقدّم لفّة العجلة" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i></div>
-      <button class="btn-ad" id="btnWatchOnclickaAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchOnclickaAdText">مشاهدة إعلان فيديو · +0.05 NIC</span></button>
+      <button class="btn-ad" id="btnWatchGigapubAd" type="button" style="margin-top:10px"><svg><use href="#i-ad"/></svg><span id="btnWatchGigapubAdText">مشاهدة إعلان فيديو · +0.05 NIC</span></button>
       <p class="ads-condition" id="adsRemaining">شرط: شاهد الإعلان حتى النهاية</p>
       
     </div>
@@ -698,6 +698,8 @@
         <div class="stat"><div class="v num" id="adminTadsTotal">—</div><div class="k">مجموع TADS</div></div>
         <div class="stat"><div class="v num" id="adminOnclickaToday">—</div><div class="k">OnClicka اليوم</div></div>
         <div class="stat"><div class="v num" id="adminOnclickaTotal">—</div><div class="k">مجموع OnClicka</div></div>
+        <div class="stat"><div class="v num" id="adminGigapubToday">—</div><div class="k">GigaPub اليوم</div></div>
+        <div class="stat"><div class="v num" id="adminGigapubTotal">—</div><div class="k">مجموع GigaPub</div></div>
       </div>
       <div class="shield-box" id="adminShieldBox">
         <h3>🛡️ درع الحماية من الحسابات الوهمية</h3>
@@ -1028,6 +1030,8 @@
     $("adminTadsTotal").textContent = fmt(st.tads_total || 0);
     $("adminOnclickaToday").textContent = fmt(st.onclicka_today || 0);
     $("adminOnclickaTotal").textContent = fmt(st.onclicka_total || 0);
+    $("adminGigapubToday").textContent = fmt(st.gigapub_today || 0);
+    $("adminGigapubTotal").textContent = fmt(st.gigapub_total || 0);
     var sh = st.shield || st;
     $("shieldSummary").textContent = "مشتبهون: " + fmt(sh.flagged_users || 0)
       + " · محظورون: " + fmt(sh.banned_users || 0)
@@ -1754,24 +1758,24 @@
       bar.setAttribute("aria-valuenow", filled);
     }
     if(!state.adsWatching){
-      $("btnWatchOnclickaAd").disabled = false;
+      $("btnWatchGigapubAd").disabled = false;
       $("adsStatus").textContent = "متاح";
       $("adsStatus").className = "mine-status on";
     }
   }
-  var onclickaShow = null;
-  var onclickaRewarded = false;
-  function resetOnclickaButton(){
+  
+  var gigapubRewarded = false;
+  function resetGigapubButton(){
     state.adsWatching = false;
-    $("btnWatchOnclickaAd").disabled = false;
-    $("btnWatchOnclickaAdText").textContent = "مشاهدة إعلان فيديو · +0.05 NIC";
+    $("btnWatchGigapubAd").disabled = false;
+    $("btnWatchGigapubAdText").textContent = "مشاهدة إعلان فيديو · +0.05 NIC";
   }
-  function grantOnclickaReward(){
-    if(onclickaRewarded) return;
-    onclickaRewarded = true;
-    resetOnclickaButton();
+  function grantGigapubReward(){
+    if(gigapubRewarded) return;
+    gigapubRewarded = true;
+    resetGigapubButton();
     if(API_BASE){
-      apiPost("/api/ad", {source: "onclicka"}, function(data){
+      apiPost("/api/ad", {source: "gigapub"}, function(data){
         loadAdminStats();
         toast(data && data.spin_awarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
       });
@@ -1784,14 +1788,13 @@
     renderAds();
     addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
   }
-  $("btnWatchOnclickaAd").addEventListener("click", function(){
+  $("btnWatchGigapubAd").addEventListener("click", function(){
     if(state.adsWatching) return;
-    if(!window.initCdTma){ toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); return; }
-    state.adsWatching = true; onclickaRewarded = false; this.disabled = true;
-    $("btnWatchOnclickaAdText").textContent = "جارٍ عرض الإعلان…";
-    var ready = onclickaShow ? Promise.resolve(onclickaShow) : window.initCdTma({id: 6157552}).then(function(show){ onclickaShow = show; return show; });
-    ready.then(function(show){ return show(); }).then(function(){ grantOnclickaReward(); }).catch(function(){
-      if(!onclickaRewarded){ resetOnclickaButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
+    if(!window.showGiga){ toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); return; }
+    state.adsWatching = true; gigapubRewarded = false; this.disabled = true;
+    $("btnWatchGigapubAdText").textContent = "جارٍ عرض الإعلان…";
+    window.showGiga().then(function(){ grantGigapubReward(); }).catch(function(){
+      if(!gigapubRewarded){ resetGigapubButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
     });
   });
 
