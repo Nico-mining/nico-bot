@@ -694,10 +694,6 @@
         <div class="stat"><div class="v num" id="adminPendingVerifications">—</div><div class="k">طلبات توثيق معلّقة</div></div>
         <div class="stat"><div class="v num ltr" id="adminFlaggedBanned">—</div><div class="k">مشتبهون / محظورون</div></div>
         <div class="stat"><div class="v num ltr" id="adminTotalBalance">—</div><div class="k">مجموع أرصدة المستخدمين</div></div>
-        <div class="stat"><div class="v num" id="adminTadsToday">—</div><div class="k">TADS اليوم</div></div>
-        <div class="stat"><div class="v num" id="adminTadsTotal">—</div><div class="k">مجموع TADS</div></div>
-        <div class="stat"><div class="v num" id="adminOnclickaToday">—</div><div class="k">OnClicka اليوم</div></div>
-        <div class="stat"><div class="v num" id="adminOnclickaTotal">—</div><div class="k">مجموع OnClicka</div></div>
         <div class="stat"><div class="v num" id="adminGigapubToday">—</div><div class="k">GigaPub اليوم</div></div>
         <div class="stat"><div class="v num" id="adminGigapubTotal">—</div><div class="k">مجموع GigaPub</div></div>
       </div>
@@ -1026,10 +1022,6 @@
     $("adminPendingVerifications").textContent = fmt(st.pending_verifications || 0);
     $("adminFlaggedBanned").textContent = fmt(st.flagged_users || 0) + " / " + fmt(st.banned_users || 0);
     $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
-    $("adminTadsToday").textContent = fmt(st.tads_today || 0);
-    $("adminTadsTotal").textContent = fmt(st.tads_total || 0);
-    $("adminOnclickaToday").textContent = fmt(st.onclicka_today || 0);
-    $("adminOnclickaTotal").textContent = fmt(st.onclicka_total || 0);
     $("adminGigapubToday").textContent = fmt(st.gigapub_today || 0);
     $("adminGigapubTotal").textContent = fmt(st.gigapub_total || 0);
     var sh = st.shield || st;
