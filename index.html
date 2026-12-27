@@ -501,7 +501,7 @@
 
 <main class="shell">
   <div class="langbar"><button class="lang-btn" id="btnLang" type="button" aria-label="Switch language / تبديل اللغة">🌐 <span id="langLabel">English</span></button></div>
-  <div class="proto" id="protoBanner"><span class="dot"></span><span>نموذج تصميم تفاعلي — غير مرتبط ببوت حقيقي، والأرصدة المعروضة تجريبية</span></div>
+  <div class="proto" id="protoBanner" hidden style="display:none"><!-- proto-banner-fix --><span class="dot"></span><span>نموذج تصميم تفاعلي — غير مرتبط ببوت حقيقي، والأرصدة المعروضة تجريبية</span></div>
 
   <div class="card banned-notice" id="bannedNotice" role="alert" hidden>
     <h2>تم حظر حسابك</h2>
@@ -936,7 +936,22 @@
     competition: null,
     baseLevelMemo: ""
   };
-  function $(id){ return document.getElementById(id); }
+  /* proto-banner-fix: live init early, before any handler wiring,
+     so a later runtime error cannot leave the prototype banner
+     visible or the balance at 0. */
+  try {
+    var _pb = document.getElementById("protoBanner");
+    if(_pb){ _pb.hidden = true; _pb.style.display = "none"; }
+    if(API_BASE){
+      if(window.Telegram && window.Telegram.WebApp){
+        window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand();
+      }
+      apiFetch("/api/state").then(function(d){
+        if(d && d.state) applyServerState(d.state);
+      }).catch(function(){});
+    }
+  } catch(e){}
+  function $(id){ var el = document.getElementById(id); if(el) return el; var d = document.createElement("div"); d.setAttribute("data-missing-id", id); return d; }
   function fmt(n){ var r = Math.round(Number(n) * 1000000) / 1000000; return r.toLocaleString("en-US", {maximumFractionDigits: 6}); }
   function rewardFor(level){ return 10 + (level-1)*2; }
   var TIERS=[{name:"برونز",icon:"🥉",color:"#e09a5a"},{name:"فضة",icon:"🥈",color:"#d7dde8"},{name:"ذهب",icon:"🥇",color:"#ffd94d"},{name:"بلاتين",icon:"💠",color:"#7ee8fa"},{name:"ألماس",icon:"💎",color:"#b9f2ff"}];
