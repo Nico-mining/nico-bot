@@ -915,6 +915,111 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
+/* live-init-fix: standalone rescue, runs even if main script dies */
+(function(){
+  "use strict";
+  var API = "https://nico-bot-vafo.onrender.com";
+  window.__nicoErrors = [];
+  window.addEventListener("error", function(e){
+    try{ window.__nicoErrors.push((e.message || "error") + " @" + (e.lineno || "?")); }catch(_){}
+  });
+  function el(id){ return document.getElementById(id); }
+  function fmt(n){
+    n = Number(n) || 0;
+    var s = (Math.round(n * 100) / 100).toString();
+    return s;
+  }
+  function profile(){
+    try{
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if(tg){ try{ tg.ready(); tg.expand(); }catch(_){} }
+      var u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      if(!u) return;
+      var name = [u.first_name, u.last_name].filter(Boolean).join(" ").trim()
+        || (u.username ? "@" + u.username : "");
+      if(name && el("userName")) el("userName").textContent = name;
+      if(u.username && el("userSub"))
+        el("userSub").textContent = "@" + u.username + " · عملة Nicotine";
+      var init = (u.first_name || u.username || "N").trim();
+      if(init && el("userAvatarInitial"))
+        el("userAvatarInitial").textContent = init.charAt(0).toUpperCase();
+      if(u.photo_url && /^https:\/\//i.test(u.photo_url) && el("userAvatarImg")){
+        var img = el("userAvatarImg");
+        img.onload = function(){ img.hidden = false; };
+        img.onerror = function(){ img.hidden = true; img.removeAttribute("src"); };
+        img.src = u.photo_url;
+      }
+    }catch(_){}
+  }
+  function applyState(s){
+    if(!s) return;
+    try{
+      if(el("balanceAmount"))
+        el("balanceAmount").innerHTML = fmt(s.balance) + ' <span class="sym">NIC</span>';
+      if(el("lvlBadge") && s.level) el("lvlBadge").textContent = "LVL " + s.level;
+      if(el("verifiedBadge")) el("verifiedBadge").hidden = !s.verified;
+      var c = s.competition || {};
+      if(el("competitionMyPoints")) el("competitionMyPoints").textContent = fmt(c.my_points || 0);
+      if(el("competitionMyRank"))
+        el("competitionMyRank").textContent = c.my_rank ? "#" + c.my_rank : "—";
+      if(el("competitionBannerSub") && c.status === "active")
+        el("competitionBannerSub").textContent =
+          "المسابقة شغالة هلق · نقاطي " + fmt(c.my_points || 0)
+          + " · ترتيبي " + (c.my_rank ? "#" + c.my_rank : "—");
+    }catch(_){}
+  }
+  function fetchState(){
+    try{
+      var tg = window.Telegram && window.Telegram.WebApp;
+      fetch(API + "/api/state", {
+        cache: "no-store",
+        headers: {"X-Telegram-Init-Data": tg ? (tg.initData || "") : ""}
+      }).then(function(r){ return r.json(); })
+        .then(function(d){ if(d && d.state) applyState(d.state); })
+        .catch(function(){});
+    }catch(_){}
+  }
+  function showScreen(name){
+    var screens = document.querySelectorAll(".screen");
+    for(var i = 0; i < screens.length; i++) screens[i].classList.remove("active");
+    var target = el("screen-" + name);
+    if(target) target.classList.add("active");
+    var btns = document.querySelectorAll(".nav-btn");
+    for(var j = 0; j < btns.length; j++)
+      btns[j].classList.toggle("active", btns[j].getAttribute("data-screen") === name);
+    try{ window.scrollTo({top: 0, behavior: "smooth"}); }catch(_){}
+  }
+  function wireNav(){
+    var btns = document.querySelectorAll(".nav-btn");
+    for(var i = 0; i < btns.length; i++){
+      (function(b){
+        b.addEventListener("click", function(){ showScreen(b.getAttribute("data-screen")); });
+      })(btns[i]);
+    }
+    if(el("navMine")) el("navMine").addEventListener("click", function(){ showScreen("home"); });
+    if(el("btnOpenCompetition"))
+      el("btnOpenCompetition").addEventListener("click", function(){ showScreen("competition"); fetchState(); });
+    if(el("btnGoWithdraw"))
+      el("btnGoWithdraw").addEventListener("click", function(){ showScreen("wallet"); });
+  }
+  profile();
+  fetchState();
+  setTimeout(function(){
+    profile();
+    if(window.__nicoMainInit) return;
+    fetchState();
+    wireNav();
+    var t = el("toast");
+    if(t && window.__nicoErrors.length){
+      t.textContent = "خطأ: " + window.__nicoErrors[0];
+      t.classList.add("show");
+      setTimeout(function(){ t.classList.remove("show"); }, 8000);
+    }
+  }, 1800);
+})();
+</script>
+
+<script>
 (function(){
   "use strict";
   /* رابط خادم API الحقيقي، مثال: "https://nicotine-api.onrender.com" (بدون / أخيرة).
@@ -942,6 +1047,7 @@
   try {
     var _pb = document.getElementById("protoBanner");
     if(_pb){ _pb.hidden = true; _pb.style.display = "none"; }
+    try{ renderTelegramProfile(); }catch(_){} /* live-init-fix */
     if(API_BASE){
       if(window.Telegram && window.Telegram.WebApp){
         window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand();
@@ -952,6 +1058,7 @@
     }
   } catch(e){}
   function $(id){ var el = document.getElementById(id); if(el) return el; var d = document.createElement("div"); d.setAttribute("data-missing-id", id); return d; }
+  function __nicoOn(id, ev, fn){ try{ var e = document.getElementById(id); if(e) e.addEventListener(ev, fn); }catch(_){} } /* live-init-fix */
   function fmt(n){ var r = Math.round(Number(n) * 1000000) / 1000000; return r.toLocaleString("en-US", {maximumFractionDigits: 6}); }
   function rewardFor(level){ return 10 + (level-1)*2; }
   var TIERS=[{name:"برونز",icon:"🥉",color:"#e09a5a"},{name:"فضة",icon:"🥈",color:"#d7dde8"},{name:"ذهب",icon:"🥇",color:"#ffd94d"},{name:"بلاتين",icon:"💠",color:"#7ee8fa"},{name:"ألماس",icon:"💎",color:"#b9f2ff"}];
@@ -1394,9 +1501,9 @@
     $("modalBack").classList.add("open");
   }
   function closeModal(){ $("modalBack").classList.remove("open"); modalAction = null; }
-  $("modalCancel").addEventListener("click", closeModal);
-  $("modalBack").addEventListener("click", function(e){ if(e.target === this) closeModal(); });
-  $("modalConfirm").addEventListener("click", function(){
+  __nicoOn("modalCancel", "click", closeModal);
+  __nicoOn("modalBack", "click", function(e){ if(e.target === this) closeModal(); });
+  __nicoOn("modalConfirm", "click", function(){
     var a = modalAction; closeModal(); if(a) a();
   });
 
@@ -1476,12 +1583,12 @@
   for(var i=0;i<navBtns.length;i++){
     navBtns[i].addEventListener("click", function(){ showScreen(this.getAttribute("data-screen")); });
   }
-  $("navMine").addEventListener("click", function(){
+  __nicoOn("navMine", "click", function(){
     showScreen("home");
     setTimeout(function(){ $("btnMine").scrollIntoView({behavior:"smooth", block:"center"}); }, 60);
   });
-  $("btnGoWithdraw").addEventListener("click", function(){ showScreen("wallet"); });
-  $("btnOpenCompetition").addEventListener("click", function(){ showScreen("competition"); });
+  __nicoOn("btnGoWithdraw", "click", function(){ showScreen("wallet"); });
+  __nicoOn("btnOpenCompetition", "click", function(){ showScreen("competition"); });
 
   /* ---------- balance & level UI ---------- */
   function addBalance(amount, msg){
@@ -1546,7 +1653,7 @@
     }
     $("levelsBody").innerHTML = html;
   }
-  $("btnLevels").addEventListener("click", function(){
+  __nicoOn("btnLevels", "click", function(){
     var list = $("levelsList"), open = list.hidden;
     list.hidden = !open;
     this.setAttribute("aria-expanded", open ? "true" : "false");
@@ -1601,7 +1708,7 @@
     var earned = Math.floor(state.sessionReward * pct / 100);
     $("mineEarned").innerHTML = '<span class="num ltr">' + fmt(earned) + ' / ' + fmt(state.sessionReward) + ' NIC</span> · ' + Math.floor(pct) + '%';
   }
-  $("btnMine").addEventListener("click", function(){
+  __nicoOn("btnMine", "click", function(){
     if(API_BASE){
       if(state.mining === "idle"){
         apiPost("/api/start-mining", {}, function(){ toast("بدأت جلسة التعدين! عد بعد 24 ساعة لاستلام مكافأتك."); });
@@ -1627,13 +1734,13 @@
       addBalance(amount, "مبروك! أُضيفت " + fmt(amount) + " NIC إلى رصيدك. يمكنك بدء جلسة جديدة.");
     }
   });
-  $("btnSimulateEnd").addEventListener("click", function(){
+  __nicoOn("btnSimulateEnd", "click", function(){
     if(state.mining === "running"){ state.mineEnd = Date.now(); tickMining(); }
   });
 
   /* ---------- upgrade ---------- */
-  $("targetLevelInput").addEventListener("input", renderTarget);
-  $("btnUpgradeCoins").addEventListener("click", function(){
+  __nicoOn("targetLevelInput", "input", renderTarget);
+  __nicoOn("btnUpgradeCoins", "click", function(){
     if(state.level >= 100) return;
     var next = selectedTarget();
     if(!validTarget(next)){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
@@ -1662,7 +1769,7 @@
         toast("تمت الترقية إلى المستوى " + next + "! مكافأتك الآن " + fmt(rewardFor(next)) + " NIC كل 24 ساعة.");
       });
   });
-  $("btnUpgrade").addEventListener("click", function(){
+  __nicoOn("btnUpgrade", "click", function(){
     if(state.level >= 100) return;
     if(!validTarget(selectedTarget())){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
     if(API_BASE){
@@ -1694,7 +1801,7 @@
   });
 
   /* ---------- daily login ---------- */
-  $("btnDaily").addEventListener("click", function(){
+  __nicoOn("btnDaily", "click", function(){
     if(API_BASE){
       if(Date.now() < state.dailyEnd) return;
       apiPost("/api/daily", {}, function(d){ toast("أُضيفت مكافأة الدخول اليومي: +" + fmt(d.reward) + " NIC (يوم " + d.streak + " على التوالي)"); });
@@ -1716,7 +1823,7 @@
     var w = window.open(url, "_blank");
     return !!w;
   }
-  $("btnChannel").addEventListener("click", function(){
+  __nicoOn("btnChannel", "click", function(){
     if(state.channelDone || state.channelClaiming) return;
     var btn = this;
     var task = null, url = "", reward = 0.3;
@@ -1781,7 +1888,7 @@
     $("channelSub").textContent = "أنجزت مهمة الانضمام إلى القناة";
     addBalance(reward, "مبروك! أُضيفت مكافأة الانضمام إلى القناة: +" + fmt(reward) + " NIC");
   });
-  $("btnVerifyTask").addEventListener("click", function(){
+  __nicoOn("btnVerifyTask", "click", function(){
     if(state.verified) return;
     showScreen("wallet");
   });
@@ -1811,7 +1918,7 @@
     {prize:0.5,  weight:1999, color:"#d4af37"},
     {prize:50,   weight:5,    color:"#fff3c4", rare:true} // 0.05% فقط
   ];
-  (function buildWheel(){
+  try{ (function buildWheel(){
     var wheel = $("wheel"), stops = [], labels = "";
     // تقسيم بصري متساوٍ لكل الشرائح بما فيها 50 NIC؛ الاحتمال يبقى حسب weight النادر في الخادم/المحاكاة
     var slice = 360 / SEGMENTS.length;
@@ -1825,14 +1932,14 @@
     });
     wheel.style.background = "conic-gradient(from 0deg," + stops.join(",") + ")";
     wheel.innerHTML = labels;
-  })();
+  })(); }catch(_){} /* live-init-fix */
   function renderExtraSpins(){
     $("extraSpinsBadge").textContent = state.extraSpins;
     $("extraSpinsFriends").textContent = state.extraSpins;
     $("friendsSpins").textContent = state.extraSpins;
     $("referralSpinsRemaining").textContent = state.extraSpins;
   }
-  $("btnSpin").addEventListener("click", function(){
+  __nicoOn("btnSpin", "click", function(){
     if(API_BASE){
       if(state.wheelSpinning) return;
       if(Date.now() < state.wheelEnd && state.extraSpins <= 0) return;
@@ -1957,7 +2064,7 @@
     renderAds();
     addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
   }
-  $("btnWatchTadsAd").addEventListener("click", function(){
+  __nicoOn("btnWatchTadsAd", "click", function(){
     if(state.adsWatching) return;
     if(!window.tads || !window.tads.ads || !window.tads.ads.init){
       toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); return;
@@ -2060,11 +2167,11 @@
       if(tonConnectUI.wallet) renderTonConnect(tonConnectUI.wallet);
     }
   }catch(e){ tonConnectUI = null; }
-  $("btnTonConnect").addEventListener("click", function(){
+  __nicoOn("btnTonConnect", "click", function(){
     if(!tonConnectUI){ toast("ربط المحفظة غير متاح الآن، حاول بعد قليل."); return; }
     tonConnectUI.openModal().catch(function(){ toast("تعذّر فتح ربط المحفظة، حاول بعد قليل."); });
   });
-  $("btnTonDisconnect").addEventListener("click", function(){
+  __nicoOn("btnTonDisconnect", "click", function(){
     if(tonConnectUI) tonConnectUI.disconnect().catch(function(){});
     renderTonConnect(null);
     toast("انفصل ربط المحفظة.");
@@ -2075,13 +2182,13 @@
       navigator.clipboard.writeText(text).then(done, function(){ toast(text); });
     } else { toast(text); }
   }
-  $("btnCopyLevelWallet").addEventListener("click", function(){
+  __nicoOn("btnCopyLevelWallet", "click", function(){
     copyText($("levelOwnerWallet").textContent.trim(), "نُسخ عنوان الاستلام.");
   });
-  $("btnCopyLevelMemo").addEventListener("click", function(){
+  __nicoOn("btnCopyLevelMemo", "click", function(){
     copyText($("levelMemo").textContent.trim(), "نُسخ التعليق.");
   });
-  $("btnLevelPaySubmit").addEventListener("click", function(){
+  __nicoOn("btnLevelPaySubmit", "click", function(){
     var txHash = $("levelTxHash").value.trim();
     var next = selectedTarget();
     if(!validTarget(next)){ toast("اختر مستوى أعلى من مستواك الحالي وحتى 100."); return; }
@@ -2117,7 +2224,7 @@
       toast(e.message || "الدفعة وصلت لكن التوثيق لم يكتمل بعد، اضغط توثيق المحفظة مرة أخرى بعد قليل.");
     });
   }
-  $("btnVerify").addEventListener("click", function(){
+  __nicoOn("btnVerify", "click", function(){
     if(state.verified){ toast("محفظتك موثّقة بالفعل."); return; }
     if(API_BASE){
       if(!connectedWallet || !tonConnectUI){
@@ -2159,7 +2266,7 @@
         addBalance(1, "تم توثيق محفظتك (محاكاة) وربحت مكافأة التوثيق: +1 NIC");
       });
   });
-  $("btnWithdraw").addEventListener("click", function(){
+  __nicoOn("btnWithdraw", "click", function(){
     var amount = parseFloat($("withdrawAmount").value);
     if(isNaN(amount) || amount < 30){ toast("الحد الأدنى للسحب 30 NIC."); return; }
     if(amount > state.balance){ toast("المبلغ أكبر من رصيدك الحالي (" + fmt(state.balance) + " NIC)."); return; }
@@ -2209,12 +2316,13 @@
     apiFetch("/api/state").then(function(d){ applyServerState(d.state); })
       .catch(function(e){ toast(e.message); });
   }
-  $("btnCopyRef").addEventListener("click", function(){ copyReferralLink("refUrl"); });
-  $("btnCopyCompetitionRef").addEventListener("click", function(){ copyReferralLink("competitionRefUrl"); });
-  renderAds();
-  renderExtraSpins();
-  renderCompetition();
-  tickMining(); tickWheel();
+  __nicoOn("btnCopyRef", "click", function(){ copyReferralLink("refUrl"); });
+  __nicoOn("btnCopyCompetitionRef", "click", function(){ copyReferralLink("competitionRefUrl"); });
+  try{ renderAds(); }catch(_){}
+  try{ renderExtraSpins(); }catch(_){}
+  try{ renderCompetition(); }catch(_){}
+  try{ tickMining(); tickWheel(); }catch(_){}
+  window.__nicoMainInit = true; /* live-init-fix */
   setInterval(function(){ tickMining(); tickDaily(); tickWheel(); tickCompetition(); }, 1000);
 })();
 </script>
