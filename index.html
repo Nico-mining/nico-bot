@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <title>Nicotine — نموذج التصميم</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://w.tads.me">
 <script src="https://w.tads.me/widget.js" data-app="app_o7bpVDB61FP48i58"></script>
 <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2040,17 +2041,27 @@
     }
   }
   
-  var tadsRewarded = false;
+    var tadsRewarded = false;
   var tadsController = null;
+  var tadsInitPromise = null;
+  var tadsShowing = false;
   function resetTadsButton(){
     state.adsWatching = false;
+    tadsShowing = false;
     $("btnWatchTadsAd").disabled = false;
     $("btnWatchTadsAdText").textContent = "مشاهدة إعلان TADS · +0.05 NIC";
   }
+  function failTadsAd(){
+    if(!tadsRewarded && tadsShowing){
+      resetTadsButton();
+      toast("لا يوجد إعلان متاح الآن، حاول بعد قليل");
+    }
+  }
   function grantTadsReward(){
-    if(tadsRewarded) return;
+    if(tadsRewarded || !tadsShowing) return;
     tadsRewarded = true;
     resetTadsButton();
+    preloadTadsAd();
     if(API_BASE){
       apiPost("/api/ad", {source: "tads"}, function(data){
         loadAdminStats();
@@ -2065,30 +2076,54 @@
     renderAds();
     addBalance(0.05, spinAwarded ? "انتهى الإعلان: +0.05 NIC · وربحت لفّة عجلة حظ إضافية!" : "انتهى الإعلان: +0.05 NIC");
   }
-  __nicoOn("btnWatchTadsAd", "click", function(){
-    if(state.adsWatching) return;
-    if(!window.tads || !window.tads.ads || !window.tads.ads.init){
-      toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); return;
-    }
-    state.adsWatching = true; tadsRewarded = false; this.disabled = true;
-    $("btnWatchTadsAdText").textContent = "جارٍ عرض الإعلان…";
+  function preloadTadsAd(){
+    if(tadsInitPromise) return tadsInitPromise;
+    if(!window.tads || !window.tads.ads || !window.tads.ads.init) return null;
     try{
-      tadsController = window.tads.ads.init({
+      var result = window.tads.ads.init({
         placement: 14638,
         type: "FULLSCREEN_REWARDED",
         onShowReward: function(){ grantTadsReward(); },
         onAdsNotFound: function(){
-          if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
+          tadsInitPromise = null; tadsController = null;
+          failTadsAd();
         }
       });
-      var shown = tadsController && tadsController.showAd && tadsController.showAd();
-      if(shown && shown.catch) shown.catch(function(){
-        if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
+      tadsInitPromise = Promise.resolve(result).then(function(controller){
+        tadsController = controller;
+        return controller;
+      }).catch(function(err){
+        tadsInitPromise = null; tadsController = null;
+        throw err;
       });
     }catch(e){
-      if(!tadsRewarded){ resetTadsButton(); toast("لا يوجد إعلان متاح الآن، حاول بعد قليل"); }
+      tadsInitPromise = null; tadsController = null;
+      return null;
     }
+    return tadsInitPromise;
+  }
+  $("btnWatchTadsAd").addEventListener("click", function(){
+    if(state.adsWatching) return;
+    state.adsWatching = true; tadsRewarded = false; tadsShowing = true;
+    this.disabled = true;
+    $("btnWatchTadsAdText").textContent = "جارٍ عرض الإعلان…";
+    var ready = preloadTadsAd();
+    if(!ready){ failTadsAd(); return; }
+    var timeout = new Promise(function(resolve, reject){
+      setTimeout(function(){ reject(new Error("tads timeout")); }, 15000);
+    });
+    Promise.race([ready, timeout]).then(function(controller){
+      if(!tadsShowing || tadsRewarded) return;
+      tadsInitPromise = null; tadsController = null;
+      if(!controller || !controller.showAd) throw new Error("tads controller missing");
+      return controller.showAd();
+    }).catch(function(){
+      tadsInitPromise = null; tadsController = null;
+      failTadsAd();
+    });
   });
+  preloadTadsAd();
+
 
 
   /* ---------- wallet ---------- */
