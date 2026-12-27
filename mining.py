@@ -90,6 +90,20 @@ except ZoneInfoNotFoundError:  # pragma: no cover
 # والمتغير يبقى لتجاوز الرابط عند الحاجة فقط.
 DEFAULT_CHANNEL_URL = "https://t.me/NICO_Mining"
 
+# مسابقة إحالات Nicotine: 27–30 ديسمبر 2026، 20:00 بتوقيت دمشق.
+# النقطة فقط لصديق وثّق محفظته وشاهد إعلانًا واحدًا على الأقل داخل
+# الفترة، وبحد أقصى 3 نقاط من بصمة الشبكة نفسها لكل داعٍ.
+try:
+    _DAMASCUS = ZoneInfo("Asia/Damascus")
+    COMPETITION_START_AT = datetime(2026, 12, 27, 20, tzinfo=_DAMASCUS).timestamp()
+    COMPETITION_END_AT = datetime(2026, 12, 30, 20, tzinfo=_DAMASCUS).timestamp()
+except ZoneInfoNotFoundError:  # pragma: no cover
+    COMPETITION_START_AT = 1798390800.0  # 2026-12-27T17:00:00Z
+    COMPETITION_END_AT = 1798650000.0  # 2026-12-30T17:00:00Z
+COMPETITION_PRIZES = (50.0, 30.0, 15.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0, 2.0)
+COMPETITION_SAME_NETWORK_CAP = 3
+COMPETITION_REMINDER_AT = COMPETITION_END_AT - 6 * 3600
+
 
 def normalize_database_url(url: str) -> str:
     """تطبيع رابط Postgres: مخطط postgresql:// وSSL إجباري لـ Neon."""
@@ -559,7 +573,12 @@ class MiningStore:
                 username TEXT,
                 first_name TEXT,
                 created_at {real} NOT NULL,
-                new_user_alerted_at {real}
+                new_user_alerted_at {real},
+                network_fingerprint TEXT,
+                network_seen_at {real},
+                first_ad_at {real},
+                competition_first_ad_at {real},
+                competition_network_fingerprint TEXT
             )""",
             f"""
             CREATE TABLE IF NOT EXISTS payments (
@@ -629,6 +648,32 @@ class MiningStore:
                 last_reply_at {real} NOT NULL,
                 PRIMARY KEY (business_connection_id, chat_id)
             )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS competition_payouts (
+                telegram_id {int_id} PRIMARY KEY,
+                rank INTEGER NOT NULL UNIQUE,
+                prize {real} NOT NULL,
+                points INTEGER NOT NULL,
+                paid_at {real} NOT NULL,
+                notified_at {real},
+                notify_attempts INTEGER NOT NULL DEFAULT 0,
+                last_notify_attempt_at {real}
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS competition_notifications (
+                telegram_id {int_id} NOT NULL,
+                kind TEXT NOT NULL,
+                created_at {real} NOT NULL,
+                sent_at {real},
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_attempt_at {real},
+                PRIMARY KEY (telegram_id, kind)
+            )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS competition_meta (
+                key TEXT PRIMARY KEY,
+                value {real}
+            )""",
         ]
 
     def _init_db(self) -> None:
@@ -657,6 +702,11 @@ class MiningStore:
                 "username": "TEXT",
                 "first_name": "TEXT",
                 "new_user_alerted_at": real,
+                "network_fingerprint": "TEXT",
+                "network_seen_at": real,
+                "first_ad_at": real,
+                "competition_first_ad_at": real,
+                "competition_network_fingerprint": "TEXT",
             }
             for col, definition in new_columns.items():
                 if col not in cols:
@@ -1279,6 +1329,259 @@ class MiningStore:
             * self.referral_wheel_spins,
         }
 
+
+    # ---------- مسابقة إحالات Nicotine ----------
+
+    @staticmethod
+    def competition_status(now: float | None = None) -> str:
+        now = time.time() if now is None else now
+        if now < COMPETITION_START_AT:
+            return "upcoming"
+        if now < COMPETITION_END_AT:
+            return "active"
+        return "ended"
+
+    def record_network_fingerprint(
+        self, telegram_id: int, fingerprint: str | None,
+        now: float | None = None,
+    ) -> None:
+        """يحفظ بصمة شبكة مشفّرة فقط (لا IP خام) ويثبّتها عند التأهل."""
+        if not fingerprint:
+            return
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT network_fingerprint, verified_at,"
+                " competition_first_ad_at, competition_network_fingerprint"
+                " FROM users WHERE telegram_id = ?",
+                (telegram_id,),
+            ).fetchone()
+            if row is None:
+                return
+            qualified = (
+                row["verified_at"] is not None
+                and COMPETITION_START_AT <= float(row["verified_at"]) < COMPETITION_END_AT
+                and row["competition_first_ad_at"] is not None
+                and COMPETITION_START_AT <= float(row["competition_first_ad_at"]) < COMPETITION_END_AT
+            )
+            conn.execute(
+                "UPDATE users SET network_fingerprint = ?, network_seen_at = ?,"
+                " competition_network_fingerprint = CASE"
+                " WHEN competition_network_fingerprint IS NULL AND ? = 1"
+                " THEN ? ELSE competition_network_fingerprint END"
+                " WHERE telegram_id = ?",
+                (fingerprint, now, 1 if qualified else 0, fingerprint, telegram_id),
+            )
+
+    def _competition_leaderboard(self, conn, limit: int | None = 10) -> list[dict]:
+        rows = conn.execute(
+            """
+            SELECT f.telegram_id AS friend_id, f.referred_by AS inviter_id,
+                   f.verified_at, f.competition_first_ad_at,
+                   f.competition_network_fingerprint,
+                   r.first_name, r.username
+            FROM users f
+            JOIN users r ON r.telegram_id = f.referred_by
+            WHERE f.referred_by IS NOT NULL
+              AND f.verified_wallet IS NOT NULL
+              AND f.verified_at >= ? AND f.verified_at < ?
+              AND f.competition_first_ad_at >= ?
+              AND f.competition_first_ad_at < ?
+              AND f.is_banned = 0 AND f.is_flagged = 0
+              AND r.is_banned = 0 AND r.is_flagged = 0
+            """,
+            (
+                COMPETITION_START_AT, COMPETITION_END_AT,
+                COMPETITION_START_AT, COMPETITION_END_AT,
+            ),
+        ).fetchall()
+        qualified = []
+        for row in rows:
+            qualified_at = max(
+                float(row["verified_at"]),
+                float(row["competition_first_ad_at"]),
+            )
+            qualified.append((qualified_at, int(row["friend_id"]), row))
+        qualified.sort(key=lambda item: (item[0], item[1]))
+
+        by_inviter: dict[int, dict] = {}
+        network_counts: dict[tuple[int, str], int] = {}
+        for qualified_at, friend_id, row in qualified:
+            inviter_id = int(row["inviter_id"])
+            fingerprint = row["competition_network_fingerprint"]
+            # بصمة مجهولة لا تجمع غرباء معًا؛ الخادم يلتقطها عند
+            # التوثيق/الإعلان، وهذا احتياط للبيانات القديمة فقط.
+            network_key = fingerprint or f"unknown:{friend_id}"
+            count_key = (inviter_id, network_key)
+            if network_counts.get(count_key, 0) >= COMPETITION_SAME_NETWORK_CAP:
+                continue
+            network_counts[count_key] = network_counts.get(count_key, 0) + 1
+            entry = by_inviter.setdefault(inviter_id, {
+                "telegram_id": inviter_id,
+                "first_name": row["first_name"],
+                "username": row["username"],
+                "points": 0,
+                "last_qualified_at": qualified_at,
+            })
+            entry["points"] += 1
+            entry["last_qualified_at"] = qualified_at
+
+        leaderboard = sorted(
+            by_inviter.values(),
+            key=lambda e: (-e["points"], e["last_qualified_at"], e["telegram_id"]),
+        )
+        for index, entry in enumerate(leaderboard, start=1):
+            entry["rank"] = index
+            entry["prize"] = (
+                COMPETITION_PRIZES[index - 1]
+                if index <= len(COMPETITION_PRIZES) else 0.0
+            )
+        return leaderboard if limit is None else leaderboard[:limit]
+
+    def competition_leaderboard(self, limit: int | None = 10) -> list[dict]:
+        with self._connect() as conn:
+            return self._competition_leaderboard(conn, limit=limit)
+
+    def competition_for_user(
+        self, telegram_id: int, now: float | None = None
+    ) -> dict:
+        now = time.time() if now is None else now
+        leaderboard = self.competition_leaderboard(limit=None)
+        mine = next(
+            (e for e in leaderboard if e["telegram_id"] == telegram_id), None
+        )
+        return {
+            "status": self.competition_status(now),
+            "starts_at": COMPETITION_START_AT,
+            "ends_at": COMPETITION_END_AT,
+            "reminder_at": COMPETITION_REMINDER_AT,
+            "prizes": list(COMPETITION_PRIZES),
+            "same_network_cap": COMPETITION_SAME_NETWORK_CAP,
+            "my_points": int(mine["points"]) if mine else 0,
+            "my_rank": int(mine["rank"]) if mine else None,
+            "my_prize": float(mine["prize"]) if mine else 0.0,
+        }
+
+    def competition_admin(self, now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            leaderboard = self._competition_leaderboard(conn, limit=10)
+            payouts = conn.execute(
+                "SELECT telegram_id, rank, prize, points, paid_at, notified_at"
+                " FROM competition_payouts ORDER BY rank"
+            ).fetchall()
+            finalized = conn.execute(
+                "SELECT value FROM competition_meta WHERE key = 'finalized_at'"
+            ).fetchone()
+        return {
+            "status": self.competition_status(now),
+            "starts_at": COMPETITION_START_AT,
+            "ends_at": COMPETITION_END_AT,
+            "prizes": list(COMPETITION_PRIZES),
+            "same_network_cap": COMPETITION_SAME_NETWORK_CAP,
+            "leaderboard": leaderboard,
+            "finalized_at": float(finalized["value"]) if finalized else None,
+            "payouts": [dict(row) for row in payouts],
+        }
+
+    def claim_competition_reminders(
+        self, now: float | None = None, limit: int = 500
+    ) -> list[int]:
+        """يطالب بتنبيه قبل النهاية بـ6 ساعات مرة واحدة لكل مستخدم."""
+        now = time.time() if now is None else now
+        if now < COMPETITION_REMINDER_AT or now >= COMPETITION_END_AT:
+            return []
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO competition_notifications"
+                " (telegram_id, kind, created_at)"
+                " SELECT telegram_id, 'reminder_6h', ? FROM users"
+                " WHERE is_banned = 0 AND created_at <= ?",
+                (now, COMPETITION_REMINDER_AT),
+            )
+            rows = conn.execute(
+                "SELECT telegram_id FROM competition_notifications"
+                " WHERE kind = 'reminder_6h' AND sent_at IS NULL"
+                " AND attempts < 5"
+                " AND (last_attempt_at IS NULL OR last_attempt_at <= ?)"
+                " ORDER BY telegram_id LIMIT ?",
+                (now - 3600, int(limit)),
+            ).fetchall()
+        return [int(row["telegram_id"]) for row in rows]
+
+    def mark_competition_reminder(
+        self, telegram_id: int, sent: bool, now: float | None = None
+    ) -> None:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE competition_notifications SET"
+                " attempts = attempts + 1, last_attempt_at = ?,"
+                " sent_at = CASE WHEN ? = 1 THEN ? ELSE sent_at END"
+                " WHERE telegram_id = ? AND kind = 'reminder_6h'",
+                (now, 1 if sent else 0, now, telegram_id),
+            )
+
+    def finalize_competition(
+        self, now: float | None = None
+    ) -> list[dict]:
+        """يدفع جوائز أول 10 مرة واحدة ذريًا ويرجع إشعارات معلّقة."""
+        now = time.time() if now is None else now
+        if now < COMPETITION_END_AT:
+            return []
+        with self._tx() as conn:
+            finalized = conn.execute(
+                "SELECT value FROM competition_meta WHERE key = 'finalized_at'"
+            ).fetchone()
+            if finalized is None:
+                leaderboard = self._competition_leaderboard(conn, limit=10)
+                for entry in leaderboard:
+                    conn.execute(
+                        "INSERT INTO competition_payouts"
+                        " (telegram_id, rank, prize, points, paid_at)"
+                        " VALUES (?, ?, ?, ?, ?)",
+                        (
+                            entry["telegram_id"], entry["rank"],
+                            entry["prize"], entry["points"], now,
+                        ),
+                    )
+                    conn.execute(
+                        "UPDATE users SET balance = balance + ?"
+                        " WHERE telegram_id = ?",
+                        (entry["prize"], entry["telegram_id"]),
+                    )
+                conn.execute(
+                    "INSERT INTO competition_meta (key, value)"
+                    " VALUES ('finalized_at', ?)",
+                    (now,),
+                )
+            rows = conn.execute(
+                "SELECT p.telegram_id, p.rank, p.prize, p.points,"
+                " u.first_name, u.username"
+                " FROM competition_payouts p"
+                " JOIN users u ON u.telegram_id = p.telegram_id"
+                " WHERE p.notified_at IS NULL AND p.notify_attempts < 5"
+                " AND (p.last_notify_attempt_at IS NULL"
+                "      OR p.last_notify_attempt_at <= ?)"
+                " ORDER BY p.rank",
+                (now - 3600,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_competition_payout_notified(
+        self, telegram_id: int, sent: bool, now: float | None = None
+    ) -> None:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE competition_payouts SET"
+                " notify_attempts = notify_attempts + 1,"
+                " last_notify_attempt_at = ?,"
+                " notified_at = CASE WHEN ? = 1 THEN ? ELSE notified_at END"
+                " WHERE telegram_id = ?",
+                (now, 1 if sent else 0, now, telegram_id),
+            )
+
     def admin_stats(self, now: float | None = None) -> dict:
         """إحصائيات عامة للإدارة: المستخدمون والأرصدة والطلبات والإعلانات."""
         now = time.time() if now is None else now
@@ -1358,6 +1661,7 @@ class MiningStore:
             "frozen_spins": int(row["held_referral_bonuses"] or 0)
             * self.referral_wheel_spins,
             "unverified_referrals": int(row["unverified_referrals"] or 0),
+            "competition": self.competition_admin(now=now),
             # درع الحماية: ملخص واحد تعرضه الإدارة
             "shield": {
                 "flagged_users": int(row["flagged_users"]),
@@ -1840,7 +2144,7 @@ class MiningStore:
 
     def watch_ad(
         self, telegram_id: int, now: float | None = None,
-        source: str = "adsgram",
+        source: str = "adsgram", network_fingerprint: str | None = None,
     ) -> tuple[bool, str, int, UserState]:
         """Credit 0.05 coin for an ad view; ads are unlimited.
 
@@ -1856,7 +2160,8 @@ class MiningStore:
         result: tuple[bool, str, int] | None = None
         with self._tx() as conn:
             user_row = conn.execute(
-                "SELECT is_banned FROM users WHERE telegram_id = ?", (telegram_id,)
+                "SELECT is_banned, verified_at, network_fingerprint"
+                " FROM users WHERE telegram_id = ?", (telegram_id,)
             ).fetchone()
             row = conn.execute(
                 'SELECT "count" FROM ad_views WHERE telegram_id = ? AND "day" = ?',
@@ -1885,10 +2190,41 @@ class MiningStore:
                     (telegram_id, self._day_key(now), source),
                 )
                 spin_awarded = (watched_total + 1) % self.ad_spin_every == 0
+                fingerprint = network_fingerprint or (
+                    user_row["network_fingerprint"] if user_row else None
+                )
+                in_competition = (
+                    COMPETITION_START_AT <= now < COMPETITION_END_AT
+                )
+                verified_in_competition = bool(
+                    user_row is not None
+                    and user_row["verified_at"] is not None
+                    and COMPETITION_START_AT
+                    <= float(user_row["verified_at"]) < COMPETITION_END_AT
+                )
                 conn.execute(
                     "UPDATE users SET balance = balance + ?,"
-                    " wheel_spins = wheel_spins + ? WHERE telegram_id = ?",
-                    (self.ad_reward, 1 if spin_awarded else 0, telegram_id),
+                    " wheel_spins = wheel_spins + ?,"
+                    " first_ad_at = COALESCE(first_ad_at, ?),"
+                    " competition_first_ad_at = CASE"
+                    " WHEN competition_first_ad_at IS NULL AND ? = 1"
+                    " THEN ? ELSE competition_first_ad_at END,"
+                    " network_fingerprint = COALESCE(?, network_fingerprint),"
+                    " network_seen_at = CASE WHEN ? IS NOT NULL"
+                    " THEN ? ELSE network_seen_at END,"
+                    " competition_network_fingerprint = CASE"
+                    " WHEN competition_network_fingerprint IS NULL"
+                    " AND ? = 1 AND ? = 1 THEN ?"
+                    " ELSE competition_network_fingerprint END"
+                    " WHERE telegram_id = ?",
+                    (
+                        self.ad_reward, 1 if spin_awarded else 0,
+                        now, 1 if in_competition else 0, now,
+                        fingerprint, fingerprint, now,
+                        1 if in_competition else 0,
+                        1 if verified_in_competition else 0,
+                        fingerprint, telegram_id,
+                    ),
                 )
                 result = (
                     True,
@@ -2041,10 +2377,27 @@ class MiningStore:
         محظورًا/مشتبهًا أصلًا حتى تراجع الإدارة؛ إلغاء الاشتباه يصرفها.
         الإحالات مفتوحة بلا حد عددي.
         """
+        competition_ad = (
+            user["competition_first_ad_at"]
+            if "competition_first_ad_at" in user.keys() else None
+        )
+        freeze_network = bool(
+            COMPETITION_START_AT <= now < COMPETITION_END_AT
+            and competition_ad is not None
+            and COMPETITION_START_AT <= float(competition_ad) < COMPETITION_END_AT
+        )
         conn.execute(
             "UPDATE users SET verified_wallet = ?, verified_at = ?,"
-            " balance = balance + ? WHERE telegram_id = ?",
-            (wallet, now, self.verification_reward, user["telegram_id"]),
+            " balance = balance + ?,"
+            " competition_network_fingerprint = CASE"
+            " WHEN competition_network_fingerprint IS NULL AND ? = 1"
+            " THEN network_fingerprint"
+            " ELSE competition_network_fingerprint END"
+            " WHERE telegram_id = ?",
+            (
+                wallet, now, self.verification_reward,
+                1 if freeze_network else 0, user["telegram_id"],
+            ),
         )
         if user["referred_by"] and not user["referral_bonus_paid"]:
             referrer = conn.execute(
