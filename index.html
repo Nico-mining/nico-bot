@@ -2295,14 +2295,14 @@
 
   /* ---------- friends ---------- */
   function copyReferralLink(id){
-    var text = $("id).textContent.trim();
+    var text = $(id).textContent.trim(); /* syntax-fix */
     function done(){ toast("نُسخ رابط الدعوة."); }
     if(navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(done, function(){ toast("الرابط: " + text); });
     } else {
       toast("الرابط: " + text);
     }
-  });
+  }
 
 
   /* ---------- init & ticker ---------- */
