@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -856,17 +857,24 @@ def create_app(
         state = unban_admin_if_needed(user["id"], state)
         # بصمة الشبكة من IP الطلب خلف بروكسي Render، مشفّرة بـHMAC؛
         # لا يُحفظ IP الخام أبدًا.
-        route = request.access_route
-        fingerprint = network_fingerprint(
-            route[0] if route else request.remote_addr,
-            app.config["NETWORK_FINGERPRINT_SECRET"],
-        )
-        g.network_fingerprint = fingerprint
-        if fingerprint:
-            cache = app.config["_network_fingerprint_cache"]
-            if cache.get(user["id"]) != fingerprint:
-                store.record_network_fingerprint(user["id"], fingerprint)
-                cache[user["id"]] = fingerprint
+        # fingerprint failure must never break auth:
+        # أي فشل بالبصمة لا يكسر الحالة ولا الإدارة.
+        try:
+            route = request.access_route
+            fingerprint = network_fingerprint(
+                route[0] if route else request.remote_addr,
+                app.config["NETWORK_FINGERPRINT_SECRET"],
+            )
+            g.network_fingerprint = fingerprint
+            if fingerprint:
+                cache = app.config["_network_fingerprint_cache"]
+                if cache.get(user["id"]) != fingerprint:
+                    store.record_network_fingerprint(
+                        user["id"], fingerprint)
+                    cache[user["id"]] = fingerprint
+        except Exception as exc:  # لا يكسر أي طلب مستخدم
+            logger.warning("network fingerprint failed: %s", exc)
+            g.network_fingerprint = None
         g.telegram_user = user
         g.is_banned = state.is_banned
         return user["id"]

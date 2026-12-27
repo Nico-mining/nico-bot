@@ -855,7 +855,7 @@
     <div class="card competition-countdown">
       <div class="cc-label" id="competitionCountdownLabel">تبدأ المسابقة بعد</div>
       <div class="cc-time num" id="competitionCountdown">--:--:--</div>
-      <div class="cc-dates">من 27 ديسمبر 2026 · 9 مساءً<br>إلى 30 ديسمبر 2026 · 9 مساءً<br>بتوقيت دمشق</div>
+      <div class="cc-dates">من 27 ديسمبر 2026 · 9 مساءً<br>إلى 30 ديسمبر 2026 · 9 مساءً</div>
     </div>
 
     <div class="stats" style="grid-template-columns:1fr 1fr">
@@ -1255,12 +1255,13 @@
   function loadAdminStats(){
     if(!state.isAdmin || state.adminStatsLoading) return;
     state.adminStatsLoading = true;
+    $("adminCard").hidden = false;
     apiFetch("/api/admin/stats").then(function(d){
       state.adminStatsLoaded = true;
       applyAdminStats(d.stats || {});
       $("adminCard").hidden = false;
       loadAdminCategories();
-    }).catch(function(){ if(!state.adminStatsLoaded) $("adminCard").hidden = true; })
+    }).catch(function(){ $("adminCard").hidden = false; })
       .finally(function(){ state.adminStatsLoading = false; });
   }
   document.addEventListener("click", function(e){
