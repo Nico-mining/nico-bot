@@ -1093,6 +1093,13 @@ def create_app(
             source=body().get("source", "tads"),
             network_fingerprint=getattr(g, "network_fingerprint", None),
         )
+        return result_response(
+            ok, code, uid, ads_watched=watched,
+            reward=store.ad_reward if ok else 0,
+            spin_awarded=(code == "credited_spin"),
+            ads_total=store.ads_watched_total(uid) if ok else None,
+            ads_until_next_spin=store.ads_until_next_spin(uid) if ok else None,
+        )
 
     @app.post("/api/task/complete")
     def api_task_complete():
