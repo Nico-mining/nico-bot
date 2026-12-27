@@ -63,7 +63,9 @@ ADMIN_CONTACT_URL = "https://t.me/Nicotine_Support"
 # المفتاح ثابت حتى لا يتكرر الإرسال لمن وصله؛ بث جديد لاحقًا يحتاج
 # مفتاحًا جديدًا. الفيديو يُرفع لجذر المستودع ويُقدَّم من GitHub Pages،
 # ويمكن تجاوز رابطه بمتغير BROADCAST_VIDEO_URL.
-BROADCAST_TEASER_KEY = "teaser-2026-12-27"
+# v2: الإرسال الأول وصل بالفيديو القديم، فغُيّر المفتاح ليعيد
+# /broadcast_teaser confirm إرسال الفيديو الجديد للكل مرة واحدة.
+BROADCAST_TEASER_KEY = "teaser-2026-12-27-v2"
 BROADCAST_TEASER_CAPTION = (
     "Coming in the next few hours! Get ready, champion miners."
 )
