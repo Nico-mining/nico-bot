@@ -629,6 +629,17 @@ class MiningStore:
                 last_reply_at {real} NOT NULL,
                 PRIMARY KEY (business_connection_id, chat_id)
             )""",
+            f"""
+            CREATE TABLE IF NOT EXISTS broadcast_deliveries (
+                broadcast_key TEXT NOT NULL,
+                telegram_id {int_id} NOT NULL,
+                status TEXT NOT NULL DEFAULT 'sending',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                claimed_at {real},
+                sent_at {real},
+                last_error TEXT,
+                PRIMARY KEY (broadcast_key, telegram_id)
+            )""",
         ]
 
     def _init_db(self) -> None:
@@ -788,6 +799,89 @@ class MiningStore:
                 " AND last_reply_at = ?",
                 (key, chat_id, claimed_at),
             )
+
+    # ---------- admin broadcast (teaser video) ----------
+
+    def broadcast_recipients(self) -> list[int]:
+        """كل المستخدمين المسجلين غير المحظورين، بترتيب ثابت."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT telegram_id FROM users WHERE is_banned = 0"
+                " ORDER BY telegram_id"
+            ).fetchall()
+        return [int(row["telegram_id"]) for row in rows]
+
+    def claim_broadcast_delivery(
+        self, broadcast_key: str, telegram_id: int,
+        now: float | None = None, stale_seconds: float = 3600,
+    ) -> bool:
+        """يحجز إرسال بث لمستخدم واحد ذريًا قبل الإرسال الفعلي.
+
+        يرجع False إذا وصله البث من قبل أو إرساله جارٍ حديثًا، فلا
+        يتكرر الإرسال عند إعادة الأمر أو تزامن تشغيلين. الفاشل، أو
+        حجز عالق أقدم من stale_seconds (عملية ماتت بنص الإرسال)،
+        يمكن إعادة محاولته.
+        """
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT status, claimed_at FROM broadcast_deliveries"
+                " WHERE broadcast_key = ? AND telegram_id = ?",
+                (broadcast_key, telegram_id),
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO broadcast_deliveries"
+                    " (broadcast_key, telegram_id, status, attempts, claimed_at)"
+                    " VALUES (?, ?, 'sending', 1, ?)",
+                    (broadcast_key, telegram_id, now),
+                )
+                return True
+            if row["status"] == "sent":
+                return False
+            if row["status"] == "sending" and row["claimed_at"] is not None \
+                    and now - row["claimed_at"] < stale_seconds:
+                return False
+            conn.execute(
+                "UPDATE broadcast_deliveries SET status = 'sending',"
+                " attempts = attempts + 1, claimed_at = ?, last_error = NULL"
+                " WHERE broadcast_key = ? AND telegram_id = ?",
+                (now, broadcast_key, telegram_id),
+            )
+        return True
+
+    def mark_broadcast_delivery(
+        self, broadcast_key: str, telegram_id: int, sent: bool,
+        error: str | None = None, now: float | None = None,
+    ) -> None:
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE broadcast_deliveries SET status = ?,"
+                " sent_at = CASE WHEN ? = 1 THEN ? ELSE sent_at END,"
+                " last_error = ?"
+                " WHERE broadcast_key = ? AND telegram_id = ?",
+                (
+                    "sent" if sent else "failed",
+                    1 if sent else 0, now,
+                    None if sent else (error or "send_failed")[:300],
+                    broadcast_key, telegram_id,
+                ),
+            )
+
+    def broadcast_report(self, broadcast_key: str) -> dict:
+        """عدّادات حالة بث واحد: وصل/فشل/جارٍ، من جدول التسليم."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS n FROM broadcast_deliveries"
+                " WHERE broadcast_key = ? GROUP BY status",
+                (broadcast_key,),
+            ).fetchall()
+        report = {"sent": 0, "failed": 0, "sending": 0}
+        for row in rows:
+            if row["status"] in report:
+                report[row["status"]] = int(row["n"])
+        return report
 
     # ---------- economics ----------
 

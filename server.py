@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -57,6 +58,18 @@ DEFAULT_MINI_APP_URL = "https://t.me/samr1bot/mining"
 
 # حساب الإدارة الذي يتواصل معه المستخدمون عند الحظر أو طلب الدعم
 ADMIN_CONTACT_URL = "https://t.me/Nicotine_Support"
+
+# بث إداري لمرة واحدة: فيديو تشويقي لكل المستخدمين من محادثة البوت.
+# المفتاح ثابت حتى لا يتكرر الإرسال لمن وصله؛ بث جديد لاحقًا يحتاج
+# مفتاحًا جديدًا. الفيديو يُرفع لجذر المستودع ويُقدَّم من GitHub Pages،
+# ويمكن تجاوز رابطه بمتغير BROADCAST_VIDEO_URL.
+BROADCAST_TEASER_KEY = "teaser-2026-12-27"
+BROADCAST_TEASER_CAPTION = (
+    "Coming in the next few hours! Get ready, champion miners."
+)
+DEFAULT_BROADCAST_VIDEO_URL = (
+    "https://nico-mining.github.io/nico-bot/teaser-banner-en.mp4"
+)
 
 # قناة المشروع الافتراضية من mining.py (قابلة للتجاوز بمتغير CHANNEL_URL)
 
@@ -554,6 +567,9 @@ def create_app(
     ton_fetcher=None,
     owner_wallet: str | None = None,
     register_commands: bool = False,
+    broadcast_executor=None,
+    broadcast_video_url: str | None = None,
+    broadcast_delay_seconds: float = 0.05,
 ) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
@@ -587,6 +603,18 @@ def create_app(
     )
     # جالب معاملات TON قابل للحقن في الاختبارات
     app.config["TON_FETCHER"] = ton_fetcher
+    app.config["BROADCAST_VIDEO_URL"] = (
+        broadcast_video_url
+        or os.environ.get("BROADCAST_VIDEO_URL", "").strip()
+        or DEFAULT_BROADCAST_VIDEO_URL
+    )
+    app.config["BROADCAST_DELAY_SECONDS"] = max(0.0, broadcast_delay_seconds)
+    # منفّذ قابل للحقن في الاختبارات؛ في الإنتاج خيط خلفي حتى يرد
+    # الـwebhook فورًا ولا ينتظر إرسال كل المستخدمين.
+    app.config["BROADCAST_EXECUTOR"] = broadcast_executor or (
+        lambda fn: threading.Thread(target=fn, daemon=True).start()
+    )
+    app.config["_broadcast_lock"] = threading.Lock()
     app.config["OWNER_TON_WALLET"] = (
         owner_wallet.strip() if owner_wallet else owner_ton_wallet()
     )
@@ -1190,6 +1218,89 @@ def create_app(
         except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
             logger.warning("sendMessage failed: %s", exc)
 
+    def run_broadcast_teaser(admin_chat_id: int) -> dict | None:
+        """يرسل الفيديو التشويقي لكل مستخدم مسجل غير محظور، مرة واحدة.
+
+        الحجز الذري في قاعدة البيانات قبل كل إرسال يمنع التكرار عند
+        إعادة الأمر؛ الفاشلون فقط يمكن إعادة محاولتهم بأمر جديد.
+        يرجع تقرير التشغيل، أو None إذا بث آخر جارٍ الآن. تقرير
+        النتيجة يصل الإدارة في محادثة البوت عند الانتهاء.
+        """
+        lock = app.config["_broadcast_lock"]
+        if not lock.acquire(blocking=False):
+            send_telegram(admin_chat_id, "📣 A broadcast is already running.")
+            return None
+        try:
+            recipients = store.broadcast_recipients()
+            sent = failed = skipped = 0
+            for uid in recipients:
+                if not store.claim_broadcast_delivery(
+                    BROADCAST_TEASER_KEY, uid
+                ):
+                    skipped += 1
+                    continue
+                payload = {
+                    "chat_id": uid,
+                    "video": app.config["BROADCAST_VIDEO_URL"],
+                    "caption": BROADCAST_TEASER_CAPTION,
+                    "reply_markup": {"inline_keyboard": [[{
+                        "text": "⛏️ Open NICO Mining",
+                        "url": app.config["MINI_APP_URL"],
+                    }]]},
+                }
+                result = None
+                error = None
+                for _attempt in range(2):
+                    try:
+                        result = app.config["TELEGRAM_SENDER"](
+                            "sendVideo", payload
+                        )
+                    except Exception as exc:
+                        result, error = None, str(exc)
+                    if result and result.get("ok"):
+                        break
+                    error = str(
+                        (result or {}).get("description") or error
+                        or "send_failed"
+                    )
+                    retry_after = (
+                        ((result or {}).get("parameters") or {})
+                        .get("retry_after")
+                    )
+                    if not retry_after:
+                        break
+                    time.sleep(min(float(retry_after), 60.0))
+                ok = bool(result and result.get("ok"))
+                store.mark_broadcast_delivery(
+                    BROADCAST_TEASER_KEY, uid, ok, error=error
+                )
+                if ok:
+                    sent += 1
+                else:
+                    failed += 1
+                if app.config["BROADCAST_DELAY_SECONDS"]:
+                    time.sleep(app.config["BROADCAST_DELAY_SECONDS"])
+            report = store.broadcast_report(BROADCAST_TEASER_KEY)
+            summary = {
+                "total": len(recipients),
+                "sent": sent,
+                "failed": failed,
+                "skipped": skipped,
+                "sent_total": report["sent"],
+            }
+            send_telegram(
+                admin_chat_id,
+                "📣 Broadcast finished.\n"
+                f"• Registered users: {summary['total']}\n"
+                f"• Sent now: {sent}\n"
+                f"• Failed: {failed}\n"
+                f"• Skipped (already received): {skipped}\n"
+                f"• Received in total: {report['sent']}",
+            )
+            return summary
+        finally:
+            lock.release()
+
     def notify_referrer_friend_verified(friend_id: int):
         """Send the inviter the English friend-verified bot-chat message.
 
@@ -1617,6 +1728,32 @@ def create_app(
                         with_app_button=True,
                         with_contact_button=(code == "withdrawal_frozen"),
                     )
+        elif command == "/broadcast_teaser":
+            # أمر إدارة مخفي: لا يظهر في قائمة الأوامر العامة.
+            if user_id not in app.config["ADMIN_IDS"]:
+                send_telegram(chat_id, "This command is for admins only.")
+            elif not args or args[0].lower() != "confirm":
+                recipients = store.broadcast_recipients()
+                report = store.broadcast_report(BROADCAST_TEASER_KEY)
+                send_telegram(
+                    chat_id,
+                    "📣 Teaser broadcast preview\n"
+                    f"• Registered users: {len(recipients)}\n"
+                    f"• Already received: {report['sent']}\n"
+                    f"• Failed before: {report['failed']}\n\n"
+                    "Nothing was sent yet. To send the teaser video "
+                    "to everyone who has not received it, send:\n"
+                    "/broadcast_teaser confirm",
+                )
+            else:
+                send_telegram(
+                    chat_id,
+                    "📣 Broadcast started. I will report here when "
+                    "it finishes.",
+                )
+                app.config["BROADCAST_EXECUTOR"](
+                    lambda: run_broadcast_teaser(chat_id)
+                )
         elif command == "/help":
             send_telegram(
                 chat_id,
