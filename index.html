@@ -376,30 +376,6 @@
   .step p{margin:3px 0 0;font-size:14px;line-height:1.75;color:#eadfc2}
   .step b{color:#fff3d6}
 
-  /* ---------- competition ---------- */
-  .competition-banner{width:100%;text-align:start;cursor:pointer;color:#fff8e7}
-  .competition-banner .cb-top{display:flex;align-items:center;gap:12px}
-  .competition-banner .cb-ico{width:52px;height:52px;flex:none;border-radius:16px;display:grid;place-items:center;font-size:28px;
-    background:radial-gradient(circle at 34% 28%,#f9e29c,#d4af37 60%,#8a6d1f);box-shadow:0 0 22px rgba(212,175,55,.65)}
-  .competition-banner .cb-title{display:block;font-size:19px;font-weight:900;color:#f5d76e}
-  .competition-banner .cb-sub{display:block;font-size:13.5px;color:var(--mut);line-height:1.7;margin-top:2px}
-  .competition-countdown{text-align:center;padding:22px 16px}
-  .competition-countdown .cc-label{color:var(--mut);font-size:14px;font-weight:800}
-  .competition-countdown .cc-time{font-family:"Orbitron";font-size:34px;font-weight:800;color:#f5d76e;
-    text-shadow:0 0 18px rgba(212,175,55,.65);margin:8px 0 4px;direction:ltr}
-  .competition-countdown .cc-dates{font-size:13px;color:var(--mut);line-height:1.8}
-  .competition-prizes{display:grid;gap:8px;margin-top:12px}
-  .competition-prize{display:flex;align-items:center;justify-content:space-between;gap:10px;
-    background:rgba(255,243,214,.05);border:1px solid var(--line);border-radius:14px;padding:11px 14px;font-weight:800}
-  .competition-prize .cp-prize{color:#f5d76e;font-family:"Orbitron";direction:ltr}
-  .competition-leaderboard{display:grid;gap:8px;margin-top:12px}
-  .competition-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
-    background:rgba(255,243,214,.05);border:1px solid var(--line);border-radius:14px;padding:11px 14px}
-  .competition-row .cr-main{min-width:0}
-  .competition-row .cr-name{font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .competition-row .cr-user{font-size:12.5px;color:var(--mut);direction:ltr;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .competition-row .cr-points{flex:none;color:#f5d76e;font-weight:900;text-align:center}
-
   /* ---------- screens & nav ---------- */
   .screen{display:none}
   .screen.active{display:block;animation:fade .28s ease}
@@ -532,16 +508,6 @@
     </div>
 
 
-
-    <button class="card competition-banner" id="btnOpenCompetition" type="button">
-      <span class="cb-top">
-        <span class="cb-ico" aria-hidden="true">🏆</span>
-        <span>
-          <span class="cb-title">مسابقة إحالات Nicotine</span>
-          <span class="cb-sub" id="competitionBannerSub">تبدأ اليوم 8 مساءً · 10 مراكز · جوائز حتى 50 NIC</span>
-        </span>
-      </span>
-    </button>
 
     <div class="stage" aria-hidden="true">
       <span class="spark s1"></span><span class="spark pink s2"></span><span class="spark gold s3"></span>
@@ -742,11 +708,6 @@
         <button class="btn-wide" id="btnScanFake" type="button">فحص الحسابات الآن</button>
         <p class="hint" id="scanResult" hidden></p>
       </div>
-      <h2 style="margin-top:16px">🏆 ترتيب مسابقة الإحالات</h2>
-      <p class="hint" id="adminCompetitionStatus">أول 10 بالاسم واليوزرنيم والنقاط.</p>
-      <div class="competition-leaderboard" id="adminCompetitionLeaderboard">
-        <p class="history-empty">لا نقاط بعد</p>
-      </div>
       <div class="admin-tabs" role="tablist" aria-label="فئات المستخدمين">
         <button class="admin-tab danger-tab" type="button" role="tab" data-admin-tab="banned" aria-selected="false"><span>محظورون</span><span class="cnt num" id="adminCountBanned">0</span></button>
         <button class="admin-tab active" type="button" role="tab" data-admin-tab="clean" aria-selected="true"><span>حسابات سليمة</span><span class="cnt num" id="adminCountClean">0</span></button>
@@ -847,42 +808,6 @@
       </div>
     </div>
   </section>
-  <!-- ================= COMPETITION ================= -->
-  <section class="screen" id="screen-competition" aria-label="مسابقة الإحالات">
-    <h2 class="screen-title">🏆 مسابقة إحالات Nicotine</h2>
-    <p class="screen-sub">ادعُ أصدقاءك، اجمع النقاط، واربح من أول 10 مراكز.</p>
-
-    <div class="card competition-countdown">
-      <div class="cc-label" id="competitionCountdownLabel">تبدأ المسابقة بعد</div>
-      <div class="cc-time num" id="competitionCountdown">--:--:--</div>
-      <div class="cc-dates">من 27 ديسمبر 2026 · 8 مساءً<br>إلى 30 ديسمبر 2026 · 8 مساءً<br>بتوقيت دمشق</div>
-    </div>
-
-    <div class="stats" style="grid-template-columns:1fr 1fr">
-      <div class="stat"><div class="v num" id="competitionMyPoints">0</div><div class="k">نقاطي</div></div>
-      <div class="stat"><div class="v num" id="competitionMyRank">—</div><div class="k">ترتيبي الحالي</div></div>
-    </div>
-
-    <div class="card">
-      <h2>كيف تنحسب النقطة؟</h2>
-      <ul class="rules">
-        <li><svg><use href="#i-check"/></svg><span>صديقك يدخل من رابط إحالتك.</span></li>
-        <li><svg><use href="#i-shield"/></svg><span>يوثّق محفظته خلال فترة المسابقة.</span></li>
-        <li><svg><use href="#i-ad"/></svg><span>ويشاهد إعلانًا واحدًا على الأقل خلال فترة المسابقة.</span></li>
-        <li><svg><use href="#i-users"/></svg><span>الحد الأقصى <b>3 نقاط من نفس الشبكة</b> لكل داعٍ.</span></li>
-      </ul>
-      <div class="ref-link">
-        <div class="url" id="competitionRefUrl">t.me/samr1bot/mining</div>
-        <button class="btn-copy" id="btnCopyCompetitionRef" type="button">نسخ رابط إحالتي</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>جوائز أول 10</h2>
-      <div class="competition-prizes" id="competitionPrizes"></div>
-      <p class="hint">تُضاف الجوائز تلقائيًا إلى أرصدة الفائزين عند نهاية المسابقة، ويصلهم إشعار بالبوت.</p>
-    </div>
-  </section>
 </main>
 
 <!-- ================= BOTTOM NAV ================= -->
@@ -932,7 +857,6 @@
     extraSpins: 0, adsWatched: 0, adsTotal: 0, adsUntilNextSpin: 5, adsWatching: false, apiTasks: [],
     isAdmin: false, isBanned: false, adminStatsLoaded: false, adminStatsLoading: false, adminTab: "clean",
     adminLists: {flagged: [], banned: [], clean: [], verified: []},
-    competition: null,
     baseLevelMemo: ""
   };
   function $(id){ return document.getElementById(id); }
@@ -1100,34 +1024,11 @@
     $("adminTotalBalance").innerHTML = fmt(st.total_balance || 0) + " <small>NIC</small>";
     $("adminGigapubToday").textContent = fmt(st.gigapub_today || 0);
     $("adminGigapubTotal").textContent = fmt(st.gigapub_total || 0);
-    renderAdminCompetition(st.competition || {});
     var sh = st.shield || st;
     $("shieldSummary").textContent = "مشتبهون: " + fmt(sh.flagged_users || 0)
       + " · محظورون: " + fmt(sh.banned_users || 0)
       + " · لفّات مجمّدة: " + fmt(sh.frozen_spins || 0)
       + " · إحالات غير موثّقة: " + fmt(sh.unverified_referrals || 0);
-  }
-  function renderAdminCompetition(comp){
-    var box = $("adminCompetitionLeaderboard");
-    var status = $("adminCompetitionStatus");
-    if(!box || !status) return;
-    var labels = {upcoming: "لسا ما بلّشت", active: "شغالة هلق", ended: "انتهت"};
-    status.textContent = "الحالة: " + (labels[comp.status] || "—")
-      + " · أول 10 بالاسم واليوزرنيم والنقاط.";
-    var rows = comp.leaderboard || [];
-    if(!rows.length){
-      box.innerHTML = '<p class="history-empty">لا نقاط بعد</p>';
-      return;
-    }
-    var html = "";
-    for(var i=0;i<rows.length;i++){
-      var u = rows[i];
-      html += '<div class="competition-row"><div class="cr-main">'
-        + '<div class="cr-name">#' + fmt(u.rank) + ' · ' + escHtml(userDisplayName(u)) + '</div>'
-        + '<div class="cr-user">' + (u.username ? escHtml("@" + u.username) : "بدون يوزرنيم") + '</div></div>'
-        + '<div class="cr-points"><span class="num">' + fmt(u.points) + '</span><br>نقطة</div></div>';
-    }
-    box.innerHTML = html;
   }
   function loadAdminStats(){
     if(!state.isAdmin || state.adminStatsLoading) return;
@@ -1314,9 +1215,6 @@
     $("verifiedReferralsTotal").textContent = state.verifiedReferrals;
     $("referralSpinsEarned").textContent = state.referralSpinsEarned;
     $("refUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
-    $("competitionRefUrl").textContent = "t.me/samr1bot?start=ref_" + s.telegram_id;
-    state.competition = s.competition || null;
-    renderCompetition();
     $("dailyReward").innerHTML = "+" + fmt(s.daily.next_reward) + " <small>NIC</small>";
     var db = $("btnDaily");
     if(state.dailyEnd > Date.now()){ db.disabled = true; db.classList.add("done"); db.textContent = "تم الاستلام"; }
@@ -1384,65 +1282,10 @@
     var a = modalAction; closeModal(); if(a) a();
   });
 
-  /* ---------- competition ---------- */
-  var COMPETITION_PRIZES = [50,30,15,10,8,6,5,4,3,2];
-  function renderCompetition(){
-    var comp = state.competition || {};
-    var prizes = comp.prizes && comp.prizes.length ? comp.prizes : COMPETITION_PRIZES;
-    $("competitionMyPoints").textContent = fmt(comp.my_points || 0);
-    $("competitionMyRank").textContent = comp.my_rank ? "#" + comp.my_rank : "—";
-    var medals = ["🥇","🥈","🥉"];
-    var html = "";
-    for(var i=0;i<prizes.length;i++){
-      html += '<div class="competition-prize"><span>'
-        + (medals[i] || ((i+1) + ".")) + ' المركز ' + (i+1)
-        + '</span><span class="cp-prize">' + fmt(prizes[i]) + ' NIC</span></div>';
-    }
-    $("competitionPrizes").innerHTML = html;
-    tickCompetition();
-  }
-  function fmtCountdown(ms){
-    if(ms < 0) ms = 0;
-    var s = Math.floor(ms/1000);
-    var d = Math.floor(s/86400), h = Math.floor((s%86400)/3600);
-    var m = Math.floor((s%3600)/60), sec = s%60;
-    function pad(x){ return (x<10?"0":"")+x; }
-    return (d ? d + "d " : "") + pad(h)+":"+pad(m)+":"+pad(sec);
-  }
-  function tickCompetition(){
-    var comp = state.competition || {};
-    var starts = comp.starts_at ? comp.starts_at * 1000 : Date.UTC(2026,11,27,17,0,0);
-    var ends = comp.ends_at ? comp.ends_at * 1000 : Date.UTC(2026,11,30,17,0,0);
-    var now = Date.now();
-    var label = $("competitionCountdownLabel");
-    var clock = $("competitionCountdown");
-    var banner = $("competitionBannerSub");
-    if(!label || !clock) return;
-    if(now < starts){
-      label.textContent = "تبدأ المسابقة بعد";
-      clock.textContent = fmtCountdown(starts - now);
-      if(banner) banner.textContent = "تبدأ اليوم 8 مساءً · 10 مراكز · جوائز حتى 50 NIC";
-    } else if(now < ends){
-      label.textContent = "المسابقة شغالة · تنتهي بعد";
-      clock.textContent = fmtCountdown(ends - now);
-      if(banner) banner.textContent = "المسابقة شغالة هلق · نقاطي " + fmt(comp.my_points || 0)
-        + " · ترتيبي " + (comp.my_rank ? "#" + comp.my_rank : "—");
-    } else {
-      label.textContent = "انتهت المسابقة";
-      clock.textContent = "00:00:00";
-      if(banner) banner.textContent = "انتهت المسابقة · نقاطي " + fmt(comp.my_points || 0)
-        + " · ترتيبي " + (comp.my_rank ? "#" + comp.my_rank : "—");
-    }
-  }
-
   /* ---------- navigation ---------- */
   function showScreen(name){
     if(name === "tasks") warmApiServer();
     if(name === "wallet") loadAdminStats();
-    if(name === "competition"){
-      renderCompetition();
-      if(API_BASE) apiFetch("/api/state").then(function(d){ applyServerState(d.state); }).catch(function(){});
-    }
     var screens = document.querySelectorAll(".screen");
     for(var i=0;i<screens.length;i++) screens[i].classList.remove("active");
     $("screen-"+name).classList.add("active");
@@ -1463,7 +1306,6 @@
     setTimeout(function(){ $("btnMine").scrollIntoView({behavior:"smooth", block:"center"}); }, 60);
   });
   $("btnGoWithdraw").addEventListener("click", function(){ showScreen("wallet"); });
-  $("btnOpenCompetition").addEventListener("click", function(){ showScreen("competition"); });
 
   /* ---------- balance & level UI ---------- */
   function addBalance(amount, msg){
@@ -2153,17 +1995,15 @@
   });
 
   /* ---------- friends ---------- */
-  function copyReferralLink(elementId){
-    var text = $(elementId).textContent.trim();
+  $("btnCopyRef").addEventListener("click", function(){
+    var text = $("refUrl").textContent.trim();
     function done(){ toast("نُسخ رابط الدعوة."); }
     if(navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(done, function(){ toast("الرابط: " + text); });
     } else {
       toast("الرابط: " + text);
     }
-  }
-  $("btnCopyRef").addEventListener("click", function(){ copyReferralLink("refUrl"); });
-  $("btnCopyCompetitionRef").addEventListener("click", function(){ copyReferralLink("competitionRefUrl"); });
+  });
 
 
   /* ---------- init & ticker ---------- */
@@ -2179,9 +2019,8 @@
   }
   renderAds();
   renderExtraSpins();
-  renderCompetition();
   tickMining(); tickWheel();
-  setInterval(function(){ tickMining(); tickDaily(); tickWheel(); tickCompetition(); }, 1000);
+  setInterval(function(){ tickMining(); tickDaily(); tickWheel(); }, 1000);
 })();
 </script>
 
@@ -2229,7 +2068,7 @@
 ["إحالة غير موثقة خلال ساعة واحدة", "unverified referrals within one hour"],
 ["إحالة غير موثقة خلال 24 ساعة", "unverified referrals within 24 hours"],
 ["محفظة موثّقة مربوطة بأكثر من حساب", "Verified wallet linked to more than one account"],
-, ["مسابقة إحالات Nicotine", "Nicotine Referral Competition"], ["تبدأ اليوم 8 مساءً · 10 مراكز · جوائز حتى 50 NIC", "Starts today at 8 PM · 10 places · Prizes up to 50 NIC"], ["🏆 ترتيب مسابقة الإحالات", "🏆 Referral Competition Leaderboard"], ["أول 10 بالاسم واليوزرنيم والنقاط.", "Top 10 by name, username, and points."], ["لا نقاط بعد", "No points yet"], ["🏆 مسابقة إحالات Nicotine", "🏆 Nicotine Referral Competition"], ["ادعُ أصدقاءك، اجمع النقاط، واربح من أول 10 مراكز.", "Invite your friends, collect points, and win one of the top 10 places."], ["تبدأ المسابقة بعد", "Competition starts in"], ["من 27 ديسمبر 2026 · 8 مساءً", "From December 27, 2026 · 8 PM"], ["إلى 30 ديسمبر 2026 · 8 مساءً", "To December 30, 2026 · 8 PM"], ["بتوقيت دمشق", "Damascus time"], ["نقاطي", "My Points"], ["ترتيبي الحالي", "My Current Rank"], ["كيف تنحسب النقطة؟", "How does a point count?"], ["صديقك يدخل من رابط إحالتك.", "Your friend joins through your referral link."], ["يوثّق محفظته خلال فترة المسابقة.", "They verify their wallet during the competition."], ["ويشاهد إعلانًا واحدًا على الأقل خلال فترة المسابقة.", "And watches at least one ad during the competition."], ["الحد الأقصى", "Maximum"], ["3 نقاط من نفس الشبكة", "3 points from the same network"], ["لكل داعٍ.", "per inviter."], ["نسخ رابط إحالتي", "Copy My Referral Link"], ["جوائز أول 10", "Top 10 Prizes"], ["المركز", "Place"], ["تُضاف الجوائز تلقائيًا إلى أرصدة الفائزين عند نهاية المسابقة، ويصلهم إشعار بالبوت.", "Prizes are added automatically to winners' balances when the competition ends, and they receive a bot notification."], ["المسابقة شغالة · تنتهي بعد", "Competition is live · Ends in"], ["انتهت المسابقة", "Competition ended"], ["الحالة:", "Status:"], ["لسا ما بلّشت", "Not started yet"], ["شغالة هلق", "Live now"], ["انتهت", "Ended"], ["نقطة", "points"], ["بدون يوزرنيم", "No username"], ["المسابقة شغالة هلق · نقاطي", "Competition is live · My points"], ["انتهت المسابقة · نقاطي", "Competition ended · My points"], ["ترتيبي", "My rank"]];
+];
   DICT.sort(function(a,b){ return b[0].length - a[0].length; });
   var lang = "ar";
   try { lang = localStorage.getItem("nicotine_lang") || "ar"; } catch(e){}

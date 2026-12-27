@@ -20,12 +20,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
 import os
 import re
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -42,7 +40,6 @@ except ImportError:  # pragma: no cover
 
 from mining import (
     BOT_COMMANDS,
-    COMPETITION_END_AT,
     DEFAULT_CHANNEL_URL,
     MiningStore,
     format_amount,
@@ -172,22 +169,6 @@ def env_admin_ids() -> set[int]:
         for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
         if x.isdigit()
     }
-
-
-def network_fingerprint(ip_text: str | None, secret: str) -> str | None:
-    """بصمة HMAC لشبكة /24 (IPv4) أو /64 (IPv6)، دون حفظ IP الخام."""
-    if not ip_text:
-        return None
-    try:
-        ip = ipaddress.ip_address(ip_text.strip())
-    except ValueError:
-        return None
-    prefix = 24 if ip.version == 4 else 64
-    network = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
-    key = (secret or "nicotine-network-fingerprint").encode()
-    return hmac.new(
-        key, str(network).encode(), hashlib.sha256
-    ).hexdigest()
 
 
 def build_store() -> MiningStore:
@@ -573,7 +554,6 @@ def create_app(
     ton_fetcher=None,
     owner_wallet: str | None = None,
     register_commands: bool = False,
-    competition_scheduler: bool = False,
 ) -> Flask:
     app = Flask(__name__)
     app.config["STORE"] = store if store is not None else build_store()
@@ -611,13 +591,6 @@ def create_app(
         owner_wallet.strip() if owner_wallet else owner_ton_wallet()
     )
     app.config["INIT_DATA_MAX_AGE"] = int(env_float("INIT_DATA_MAX_AGE", 86400))
-    app.config["NETWORK_FINGERPRINT_SECRET"] = os.environ.get(
-        "NETWORK_FINGERPRINT_SECRET", ""
-    ).strip() or app.config["BOT_TOKEN"]
-    app.config["COMPETITION_SCHEDULER"] = competition_scheduler
-    app.config["_network_fingerprint_cache"] = {}
-    app.config["_competition_lock"] = threading.Lock()
-    app.config["_competition_last_process_at"] = 0.0
     app.config["ALLOWED_ORIGINS"] = {
         o.strip()
         for o in os.environ.get(
@@ -747,7 +720,6 @@ def create_app(
                 "weights": list(store.wheel_weights),
                 "rare_prize": 50.0,
             },
-            "competition": store.competition_for_user(telegram_id, now=now),
             "referrals": snapshot["referrals"],
             "verified_referrals": snapshot["verified_referrals"],
             "referral_spins_earned": snapshot["referral_spins_earned"],
@@ -826,20 +798,6 @@ def create_app(
                 str(user["username"]) if user.get("username") else None,
             )
         state = unban_admin_if_needed(user["id"], state)
-        # بصمة الشبكة من IP الطلب خلف بروكسي Render، مشفّرة بـHMAC؛
-        # لا يُحفظ IP الخام أبدًا. الكاش داخل العملية يمنع كتابة DB
-        # عند كل طلب ما دامت الشبكة نفسها.
-        route = request.access_route
-        fingerprint = network_fingerprint(
-            route[0] if route else request.remote_addr,
-            app.config["NETWORK_FINGERPRINT_SECRET"],
-        )
-        g.network_fingerprint = fingerprint
-        if fingerprint:
-            cache = app.config["_network_fingerprint_cache"]
-            if cache.get(user["id"]) != fingerprint:
-                store.record_network_fingerprint(user["id"], fingerprint)
-                cache[user["id"]] = fingerprint
         g.telegram_user = user
         g.is_banned = state.is_banned
         return user["id"]
@@ -878,7 +836,6 @@ def create_app(
     # ---------- endpoints ----------
     @app.get("/health")
     def health():
-        process_competition_events()
         return jsonify(ok=True, status="up", server_time=time.time())
 
     @app.get("/")
@@ -890,7 +847,6 @@ def create_app(
         uid, err = auth_or_error()
         if err is not None:
             return err
-        process_competition_events()
         return ok_response(uid)
 
     @app.get("/api/admin/stats")
@@ -1045,19 +1001,15 @@ def create_app(
 
     @app.post("/api/ad")
     def api_ad():
-        """يسجّل مشاهدة إعلان GigaPub بعد نجاحها في الواجهة ويضيف المكافأة.
+        """يسجّل مشاهدة إعلان بعد نجاح AdsGram في الواجهة ويضيف المكافأة.
 
-        يحفظ وقت أول إعلان ووقت أول إعلان داخل المسابقة وبصمة
-        الشبكة المشفّرة. الإعلانات بلا حد يومي.
+        ملاحظة: التحقق من جهة الخادم عبر AdsGram Reward URL خطوة لاحقة.
+        الإعلانات بلا حد يومي.
         """
         uid, err = auth_or_error()
         if err is not None:
             return err
-        ok, code, watched, _ = store.watch_ad(
-            uid,
-            source=body().get("source", "gigapub"),
-            network_fingerprint=getattr(g, "network_fingerprint", None),
-        )
+        ok, code, watched, _ = store.watch_ad(uid, source=body().get("source", "adsgram"))
         return result_response(
             ok, code, uid, ads_watched=watched,
             reward=store.ad_reward if ok else 0,
@@ -1234,11 +1186,9 @@ def create_app(
         if keyboard:
             payload["reply_markup"] = {"inline_keyboard": keyboard}
         try:
-            result = app.config["TELEGRAM_SENDER"]("sendMessage", payload)
+            app.config["TELEGRAM_SENDER"]("sendMessage", payload)
         except Exception as exc:  # الرد على تيليجرام يبقى 200 دائمًا
             logger.warning("sendMessage failed: %s", exc)
-            return False
-        return bool(result and result.get("ok"))
 
     def notify_referrer_friend_verified(friend_id: int):
         """Send the inviter the English friend-verified bot-chat message.
@@ -1286,62 +1236,6 @@ def create_app(
         for admin_id in sorted(app.config["ADMIN_IDS"]):
             if admin_id != user_id:
                 send_telegram(admin_id, text)
-
-    def process_competition_events(now: float | None = None) -> dict:
-        """تنبيه 6 ساعات ودفع الجوائز عند النهاية، دون تكرار.
-
-        يعمل بخيط خلفي في الإنتاج، وأيضًا انتهازيًا عند /health و
-        /api/state حتى لو نامت خدمة Render ثم استيقظت بعد الموعد.
-        قفل غير حاجب + تهدئة دقيقة يمنعان التكرار المتزامن، وجداول
-        المسابقة في قاعدة البيانات تمنع الدفع/التنبيه المكرر بين
-        العمليات وإعادة التشغيل.
-        """
-        now = time.time() if now is None else now
-        lock = app.config["_competition_lock"]
-        if not lock.acquire(blocking=False):
-            return {"reminders": 0, "payouts": 0, "skipped": True}
-        try:
-            if now - app.config["_competition_last_process_at"] < 60:
-                return {"reminders": 0, "payouts": 0, "skipped": True}
-            app.config["_competition_last_process_at"] = now
-            reminders = 0
-            for uid in store.claim_competition_reminders(now=now):
-                remaining = max(0, int(COMPETITION_END_AT - now))
-                hours = max(1, (remaining + 3599) // 3600)
-                sent = send_telegram(
-                    uid,
-                    "🏆 Nicotine Referral Competition\n\n"
-                    f"Less than {hours} hours left! Invite your friends now. "
-                    "A point counts when your friend verifies their wallet "
-                    "and watches at least one ad during the competition.",
-                    with_app_button=True,
-                )
-                store.mark_competition_reminder(uid, sent, now=now)
-                reminders += 1 if sent else 0
-            payouts = 0
-            for payout in store.finalize_competition(now=now):
-                sent = send_telegram(
-                    int(payout["telegram_id"]),
-                    "🏆 Congratulations!\n\n"
-                    f"You finished #{int(payout['rank'])} in the Nicotine "
-                    f"Referral Competition with {int(payout['points'])} "
-                    f"points and won {float(payout['prize']):g} NIC. "
-                    "The prize has been added to your balance.",
-                    with_app_button=True,
-                )
-                store.mark_competition_payout_notified(
-                    int(payout["telegram_id"]), sent, now=now
-                )
-                payouts += 1 if sent else 0
-            return {"reminders": reminders, "payouts": payouts}
-        except Exception as exc:  # لا يكسر أي طلب مستخدم
-            logger.warning("competition processing failed: %s", exc)
-            return {"reminders": 0, "payouts": 0, "error": str(exc)}
-        finally:
-            lock.release()
-
-    # للاختبارات والتشغيل اليدوي عند الحاجة
-    app.config["PROCESS_COMPETITION_EVENTS"] = process_competition_events
 
     def handle_business_connection(connection: dict):
         """يحفظ حالة ربط حساب محمد الخاص عبر Telegram Business."""
@@ -1770,22 +1664,10 @@ def create_app(
             api_call=app.config["TELEGRAM_SENDER"],
         )
 
-    if app.config["COMPETITION_SCHEDULER"]:
-        def _competition_scheduler():
-            while True:
-                process_competition_events()
-                time.sleep(60)
-
-        threading.Thread(
-            target=_competition_scheduler,
-            name="competition-scheduler",
-            daemon=True,
-        ).start()
-
     return app
 
 
-app = create_app(register_commands=True, competition_scheduler=True)
+app = create_app(register_commands=True)
 
 if __name__ == "__main__":
     if not app.config["BOT_TOKEN"]:
