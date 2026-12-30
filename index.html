@@ -175,6 +175,7 @@
   .flagged-item .fi-actions button{flex:1;border-radius:10px;padding:8px 6px;font-weight:800;font-size:13px;cursor:pointer;border:1px solid var(--line-c);background:rgba(255,243,214,.06);color:var(--cream)}
   .flagged-item .fi-actions button.danger{background:linear-gradient(180deg,#e53935,#b71c1c);color:#fff;border-color:#ff6659;box-shadow:0 0 14px rgba(229,57,53,.55)}
   .flagged-item .fi-actions button.safe{background:linear-gradient(180deg,#2e9e5b,#1e7a44);color:#fff;border-color:#4cc47c}
+  .flagged-item .fi-actions button.gold{background:linear-gradient(180deg,#f5d76e,#c9962e);color:#241a02;border-color:#ffe9a8;box-shadow:0 0 14px rgba(245,215,110,.5)}
   .flagged-item .fi-actions button.neutral{background:rgba(180,180,190,.14);color:#cfd2d8;border-color:rgba(180,180,190,.45)}
   .flagged-empty{color:var(--mut);font-size:13px;text-align:center;padding:6px 0 2px}
   .shield-box{margin-top:14px;border:1px solid var(--line-c);border-radius:14px;padding:12px;background:rgba(255,243,214,.05)}
@@ -1327,7 +1328,8 @@
         ? '<button type="button" class="neutral" data-admin-action="unflag" data-uid="' + uid + '">إلغاء الاشتباه</button>'
         : '<span class="fi-protected">حساب إدارة محمي من الحظر</span>';
     }
-    return '<button type="button" class="danger" data-admin-action="ban" data-uid="' + uid + '">حظر</button>'
+    return (u.verified ? '' : '<button type="button" class="gold" data-admin-action="verify" data-uid="' + uid + '">توثيق المستخدم</button>')
+      + '<button type="button" class="danger" data-admin-action="ban" data-uid="' + uid + '">حظر</button>'
       + ((alwaysUnflag || u.is_flagged)
         ? '<button type="button" class="neutral" data-admin-action="unflag" data-uid="' + uid + '">إلغاء الاشتباه</button>'
         : '');
@@ -1496,9 +1498,13 @@
     var path, body, doneMsg;
     if(action === "ban"){ path = "/api/admin/ban"; body = {telegram_id: uid, banned: true}; doneMsg = "تم حظر المستخدم"; }
     else if(action === "unban"){ path = "/api/admin/ban"; body = {telegram_id: uid, banned: false}; doneMsg = "تم فك الحظر"; }
+    else if(action === "verify"){ path = "/api/admin/verify-user"; body = {telegram_id: uid}; doneMsg = "تم توثيق المستخدم"; }
     else { path = "/api/admin/flag"; body = {telegram_id: uid, flagged: false}; doneMsg = "تم إلغاء الاشتباه"; }
     apiFetch(path, "POST", body).then(function(d){
       toast(doneMsg);
+      if(action === "verify" && d.user && state.adminSearchId === uid){
+        renderAdminSearchUser(d.user);
+      }
       setAdminLists(d);
       state.adminStatsLoaded = false;
       loadAdminStats();
@@ -2356,6 +2362,7 @@
   __nicoOn("btnVerify", "click", function(){
     if(state.verified){ toast("محفظتك موثّقة بالفعل."); return; }
     if(API_BASE){
+      apiFetch("/api/verify-request", "POST", {}).catch(function(){});
       if(!connectedWallet || !tonConnectUI){
         toast("اربط محفظتك أولاً، ثم اضغط توثيق المحفظة.");
         if(tonConnectUI) tonConnectUI.openModal().catch(function(){});

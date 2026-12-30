@@ -717,6 +717,7 @@ class MiningStore:
                 "username": "TEXT",
                 "first_name": "TEXT",
                 "new_user_alerted_at": real,
+                "verify_request_alerted_at": real,
                 "network_fingerprint": "TEXT",
                 "network_seen_at": real,
                 "first_ad_at": real,
@@ -2646,6 +2647,62 @@ class MiningStore:
                 return False
             self._flag_duplicate(
                 conn, row, "حاول توثيق محفظة مربوطة بحساب آخر", now)
+            return True
+
+    def manual_verify_user(
+        self, telegram_id: int, now: float | None = None
+    ) -> tuple[bool, str]:
+        """توثيق يدوي من الإدارة بلا دفعة، مرة واحدة فقط.
+
+        نفس آثار التوثيق العادي عبر _apply_verification: مكافأة
+        1 NIC مرة واحدة ولفتا الداعي مع احترام التجميد. المحفظة
+        تُحفظ بصيغة manual:<id> الفريدة لتمييز التوثيق اليدوي عن
+        توثيق محفظة حقيقية؛ كبسة ثانية ترجع already_verified
+        بلا أي مكافأة ثانية.
+        """
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row is None:
+                return False, "no_user"
+            if self._row_banned(row):
+                return False, "banned"
+            if row["verified_wallet"]:
+                return False, "already_verified"
+            self._apply_verification(
+                conn, row, f"manual:{telegram_id}", now)
+            return True, "verified"
+
+    def claim_verify_request_alert(
+        self, telegram_id: int, now: float | None = None,
+        cooldown_seconds: float = 6 * 3600,
+    ) -> bool:
+        """حجز ذري لإشعار طلب توثيق: مرة كل 6 ساعات لكل مستخدم.
+
+        True فقط لمستخدم موجود غير موثّق وغير محظور مرّت التهدئة
+        على آخر إشعار عنه (أو لم يُنبَّه عنه قط)؛ ويُختم وقت
+        الإشعار في نفس المعاملة حتى لا يتكرر عند الكبس المتكرر.
+        """
+        now = time.time() if now is None else now
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+            ).fetchone()
+            if row is None or row["verified_wallet"] or self._row_banned(row):
+                return False
+            last = (
+                row["verify_request_alerted_at"]
+                if "verify_request_alerted_at" in row.keys() else None
+            )
+            if last is not None and now - float(last) < cooldown_seconds:
+                return False
+            conn.execute(
+                "UPDATE users SET verify_request_alerted_at = ?"
+                " WHERE telegram_id = ?",
+                (now, telegram_id),
+            )
             return True
 
     def auto_verify_wallet(
