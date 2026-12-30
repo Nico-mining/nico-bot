@@ -1421,19 +1421,7 @@ def create_app(
                 return {"reminders": 0, "payouts": 0, "skipped": True}
             app.config["_competition_last_process_at"] = now
             reminders = 0
-            for uid in store.claim_competition_reminders(now=now):
-                remaining = max(0, int(COMPETITION_END_AT - now))
-                hours = max(1, (remaining + 3599) // 3600)
-                sent = send_telegram(
-                    uid,
-                    "🏆 Nicotine Referral Competition\n\n"
-                    f"Less than {hours} hours left! Invite your friends now. "
-                    "A point counts when your friend verifies their wallet "
-                    "and watches at least one ad during the competition.",
-                    with_app_button=True,
-                )
-                store.mark_competition_reminder(uid, sent, now=now)
-                reminders += 1 if sent else 0
+            # Hourly competition reminder sends disabled.
             payouts = 0
             for payout in store.finalize_competition(now=now):
                 sent = send_telegram(
