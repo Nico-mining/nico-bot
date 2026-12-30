@@ -1027,40 +1027,6 @@ def create_app(
             user=annotate_admin_users([user])[0],
         )
 
-    @app.post("/api/admin/verify-user")
-    def api_admin_verify_user():
-        """توثيق يدوي من الإدارة: {telegram_id}، مرة واحدة فقط."""
-        uid, err = auth_or_error(admin=True)
-        if err is not None:
-            return err
-        data = body()
-        target = data.get("telegram_id")
-        if isinstance(target, str) and target.strip().isdigit():
-            target = int(target.strip())
-        if not isinstance(target, int) or isinstance(target, bool):
-            return error("bad_request")
-        ok, code = store.manual_verify_user(target)
-        if not ok:
-            return error(code, 404 if code == "no_user" else 400)
-        # إشعار المستخدم أنه صار موثّقًا + إشعار الداعي كالتوثيق العادي
-        try:
-            send_telegram(
-                target,
-                "✅ Your account is now verified! "
-                "You received the verification reward: +1 NIC. "
-                "Withdrawals, level upgrades and referral rewards "
-                "are unlocked.",
-                with_app_button=True,
-            )
-        except Exception as exc:
-            logger.warning("manual verify user notify failed: %s", exc)
-        notify_referrer_friend_verified(target)
-        user = store.get_admin_user(target)
-        return jsonify(
-            ok=True, code=code, telegram_id=target,
-            user=annotate_admin_users([user])[0] if user else None,
-            **admin_category_lists(),
-        )
 
     @app.post("/api/admin/ban")
     def api_admin_ban():
@@ -1252,43 +1218,6 @@ def create_app(
         ok, code, withdrawal_id, _ = store.request_withdrawal(uid, amount)
         return result_response(ok, code, uid, withdrawal_id=withdrawal_id, amount=amount)
 
-    @app.post("/api/verify-request")
-    def api_verify_request():
-        """كبس زر التوثيق: إشعار خاص للإدارة، مرة كل 6 ساعات.
-
-        لا إشعار عن حسابات الإدارة ولا عن موثّق أصلًا؛ الحجز
-        الذري في قاعدة البيانات يمنع التكرار عند الكبس المتكرر.
-        """
-        uid, err = auth_or_error()
-        if err is not None:
-            return err
-        if uid in app.config["ADMIN_IDS"]:
-            return jsonify(ok=True, code="ok", notified=False)
-        state = store.ensure_user(uid)
-        if state.verified or state.is_banned:
-            return jsonify(ok=True, code="ok", notified=False)
-        if not store.claim_verify_request_alert(uid):
-            return jsonify(ok=True, code="ok", notified=False)
-        try:
-            from datetime import datetime
-            from zoneinfo import ZoneInfo
-            when = datetime.now(ZoneInfo("Asia/Damascus")).strftime(
-                "%Y-%m-%d %H:%M")
-            name = state.first_name or "—"
-            username = ("@" + state.username) if state.username else "—"
-            text = (
-                "🔔 Verification request\n"
-                f"Name: {name}\n"
-                f"Username: {username}\n"
-                f"ID: {uid}\n"
-                f"Time: {when} (Asia/Damascus)"
-            )
-            for admin_id in sorted(app.config["ADMIN_IDS"]):
-                if admin_id != uid:
-                    send_telegram(admin_id, text)
-        except Exception as exc:
-            logger.warning("verify request notify failed: %s", exc)
-        return jsonify(ok=True, code="ok", notified=True)
 
     @app.post("/api/verify")
     def api_verify():
