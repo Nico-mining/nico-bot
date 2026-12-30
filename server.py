@@ -1004,6 +1004,26 @@ def create_app(
             users=annotate_admin_users(store.list_users(limit)),
         )
 
+    @app.post("/api/admin/user-search")
+    def api_admin_user_search():
+        """بحث الإدارة عن مستخدم بالـID: {telegram_id}."""
+        uid, err = auth_or_error(admin=True)
+        if err is not None:
+            return err
+        data = body()
+        target = data.get("telegram_id")
+        if isinstance(target, str) and target.strip().isdigit():
+            target = int(target.strip())
+        if not isinstance(target, int) or isinstance(target, bool):
+            return error("bad_request")
+        user = store.get_admin_user(target)
+        if user is None:
+            return error("no_user", 404)
+        return jsonify(
+            ok=True, code="ok",
+            user=annotate_admin_users([user])[0],
+        )
+
     @app.post("/api/admin/ban")
     def api_admin_ban():
         """حظر/فك حظر مستخدم: {telegram_id, banned}."""

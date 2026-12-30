@@ -194,6 +194,19 @@
   .admin-tab.danger-tab.active{background:linear-gradient(180deg,#e53935,#b71c1c);color:#fff;border-color:#ff6659;
     box-shadow:0 0 16px rgba(229,57,53,.55)}
   .admin-tab.danger-tab.active .cnt{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.4);color:#fff}
+  .admin-search{border:1px solid var(--line-c);border-radius:14px;padding:12px;margin-top:12px;background:rgba(255,243,214,.05)}
+  .admin-search h3{margin:0 0 4px;font-size:15px;color:var(--cream)}
+  .admin-search-row{display:flex;gap:8px;margin-top:10px}
+  .admin-search-row input{flex:1;min-width:0;background:rgba(5,4,2,.8);border:1px solid var(--line);border-radius:12px;
+    color:#fff8e7;padding:11px 12px;font-size:16px;font-weight:800;text-align:center;direction:ltr}
+  .admin-search-row input:focus{border-color:var(--gold2);outline:none;box-shadow:0 0 0 3px rgba(212,175,55,.28)}
+  .admin-search-row button{border:1px solid rgba(249,226,156,.9);border-radius:12px;padding:11px 22px;cursor:pointer;
+    background:linear-gradient(180deg,#f9e29c,#d4af37);color:var(--ink);font-weight:900;font-size:15px}
+  .admin-search-row button:disabled{opacity:.55;cursor:default}
+  .admin-search-result{margin-top:12px}
+  .admin-search-result .flagged-item{border-color:var(--line-c)}
+  .admin-search-rows{margin-top:8px;display:flex;flex-direction:column;gap:5px;color:var(--mut);font-size:13px;font-weight:700}
+  .admin-search-rows b{color:var(--cream)}
   .ads-reward{text-align:center;font-size:42px;font-weight:900;color:var(--cream);margin-top:8px;
     text-shadow:0 0 22px rgba(212,175,55,.75)}
   .ads-reward small{font-size:17px;color:#f9e29c}
@@ -722,6 +735,15 @@
     <div class="card" id="adminCard" hidden>
       <h2>إحصائيات الإدارة</h2>
       <p class="hint">تظهر لك فقط لأنك إدارة البوت.</p>
+      <div class="admin-search">
+        <h3>🔎 بحث عن مستخدم</h3>
+        <p class="hint">اكتب ID المستخدم ليطلعلك حسابه فورًا.</p>
+        <div class="admin-search-row">
+          <input id="adminUserSearchInput" type="text" inputmode="numeric" autocomplete="off" placeholder="اكتب ID المستخدم" aria-label="ID المستخدم">
+          <button id="btnAdminUserSearch" type="button">بحث</button>
+        </div>
+        <div class="admin-search-result" id="adminUserSearchResult"></div>
+      </div>
       <div class="stats admin-stats">
         <div class="stat"><div class="v num" id="adminTotalUsers">—</div><div class="k">عدد المستخدمين</div></div>
         <div class="stat"><div class="v num" id="adminVerifiedUsers">—</div><div class="k">المستخدمون الموثّقون</div></div>
@@ -1375,6 +1397,76 @@
     }
     box.innerHTML = html;
   }
+  function renderAdminSearchUser(u){
+    var box = $("adminUserSearchResult");
+    if(!box) return;
+    if(!u){
+      box.innerHTML = '<p class="flagged-empty">ما لقيت مستخدم بهاد الـID</p>';
+      return;
+    }
+    var status = u.is_admin ? (u.is_banned ? "إدارة · محظور" : (u.is_flagged ? "إدارة · مشتبه" : "إدارة"))
+      : (u.is_banned ? "محظور" : (u.is_flagged ? "مشتبه بإحالات وهمية" : (u.verified ? "موثّق ✓" : "طبيعي")));
+    box.innerHTML = '<div class="flagged-item">'
+      + '<div class="fi-head"><span class="fi-id">' + escHtml(userDisplayName(u)) + '</span>'
+      + '<span class="fi-badge' + (u.is_banned ? " banned" : "") + '">' + status + '</span></div>'
+      + userUsernameLine(u)
+      + '<div class="fi-userid">ID: <span class="num ltr">' + escHtml(u.telegram_id) + '</span></div>'
+      + '<div class="admin-search-rows">'
+      + '<div>الرصيد: <b class="num ltr">' + fmt(u.balance || 0) + ' NIC</b></div>'
+      + '<div>المستوى: <b class="num">' + fmt(u.level || 1) + '</b></div>'
+      + '<div>حالة التوثيق: <b>' + (u.verified ? "موثّق ✓" : "غير موثّق") + '</b></div>'
+      + '<div>الإحالات: <b class="num">' + fmt(u.referrals || 0) + '</b> (موثّقة: <b class="num">' + fmt(u.verified_referrals || 0) + '</b>)</div>'
+      + '<div>إعلانات اليوم: <b class="num">' + fmt(u.ads_today || 0) + '</b> · مجموع الإعلانات: <b class="num">' + fmt(u.ads_total || 0) + '</b></div>'
+      + (u.is_flagged ? '<div>الاشتباه: <b>' + escHtml(u.flag_reason || "مشتبه") + '</b> · مجمّد: <b class="num">' + fmt(u.frozen_spins || 0) + '</b> لفّة</div>' : '')
+      + '</div>'
+      + '<div class="fi-actions">' + adminUserActions(u, u.is_flagged) + '</div>'
+      + '</div>';
+  }
+  function searchAdminUser(){
+    var input = $("adminUserSearchInput");
+    var btn = $("btnAdminUserSearch");
+    var box = $("adminUserSearchResult");
+    if(!input || !box) return;
+    var raw = String(input.value || "").trim();
+    if(!/^\d+$/.test(raw)){
+      box.innerHTML = '<p class="flagged-empty">اكتب ID المستخدم بالأرقام</p>';
+      return;
+    }
+    state.adminSearchId = Number(raw);
+    if(btn) btn.disabled = true;
+    box.innerHTML = '<p class="flagged-empty">عم دوّر…</p>';
+    apiFetch("/api/admin/user-search", "POST", {telegram_id: state.adminSearchId}).then(function(d){
+      renderAdminSearchUser(d.user);
+    }).catch(function(err){
+      if(err && (err.code === "no_user" || err.status === 404)){
+        renderAdminSearchUser(null);
+      } else {
+        box.innerHTML = '<p class="flagged-empty">' + escHtml((err && err.message) || "حدث خطأ، حاول بعد قليل") + '</p>';
+      }
+    }).finally(function(){ if(btn) btn.disabled = false; });
+  }
+  function refreshAdminSearchFromLists(d){
+    if(!state.adminSearchId || !d) return;
+    var pools = [d.banned_users, d.clean_users, d.verified_users, d.users];
+    for(var p = 0; p < pools.length; p++){
+      var list = pools[p] || [];
+      for(var i = 0; i < list.length; i++){
+        if(Number(list[i].telegram_id) === state.adminSearchId){
+          renderAdminSearchUser(list[i]);
+          return;
+        }
+      }
+    }
+  }
+  document.addEventListener("click", function(e){
+    if(e.target && e.target.id === "btnAdminUserSearch") searchAdminUser();
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.target && e.target.id === "adminUserSearchInput" && e.key === "Enter"){
+      e.preventDefault();
+      searchAdminUser();
+    }
+  });
   function setAdminLists(d){
     if(!d) return;
     if(d.users) state.adminLists.flagged = d.users.filter(function(u){ return !u.is_banned; });
@@ -1382,6 +1474,7 @@
     if(d.clean_users) state.adminLists.clean = d.clean_users;
     if(d.verified_users) state.adminLists.verified = d.verified_users;
     renderAdminTabs();
+    refreshAdminSearchFromLists(d);
   }
   function loadAdminCategories(){
     /* نقطة المشتبهين ترجع كل الفئات دفعة واحدة */

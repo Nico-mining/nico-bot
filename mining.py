@@ -1994,10 +1994,11 @@ class MiningStore:
             return True, "unflagged"
 
     def _list_admin_users(self, where: str, order: str, limit: int | None,
-                          now: float | None = None) -> list[dict]:
+                          now: float | None = None,
+                          where_params: tuple = ()) -> list[dict]:
         now = time.time() if now is None else now
         limit_sql = " LIMIT ?" if limit is not None else ""
-        params: tuple = (self._day_key(now), self._day_key(now), now - 24 * 3600.0) + (
+        params: tuple = (self._day_key(now), self._day_key(now), now - 24 * 3600.0) + tuple(where_params) + (
             (limit,) if limit is not None else ()
         )
         with self._connect() as conn:
@@ -2124,6 +2125,18 @@ class MiningStore:
         return self._list_admin_users(
             "", "u.created_at DESC, u.telegram_id DESC", limit, now=now,
         )
+
+    def get_admin_user(self, telegram_id: int,
+                       now: float | None = None) -> dict | None:
+        """بطاقة مستخدم واحد للإدارة بالـID، بنفس حقول قوائم الإدارة.
+
+        None إن لم يوجد مستخدم بهذا المعرّف. لا ينشئ مستخدمًا جديدًا.
+        """
+        rows = self._list_admin_users(
+            "WHERE u.telegram_id = ?", "u.telegram_id", 1, now=now,
+            where_params=(int(telegram_id),),
+        )
+        return rows[0] if rows else None
 
     # ---------- mining ----------
 
