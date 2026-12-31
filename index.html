@@ -2180,8 +2180,10 @@
       applyServerState(d.state);
       toast("تم توثيق محفظتك وربحت مكافأة التوثيق: +1 NIC");
     }).catch(function(e){
-      if(attempt < 6){
-        return new Promise(function(r){ setTimeout(r, 3000); }).then(function(){ return submitVerification(wallet, attempt + 1); });
+      var retryable = !e.code || e.code === "tx_not_found" ||
+        e.code === "ton_api_error" || e.code === "server_error";
+      if(retryable && attempt < 12){
+        return new Promise(function(r){ setTimeout(r, 5000); }).then(function(){ return submitVerification(wallet, attempt + 1); });
       }
       toast(e.message || "الدفعة وصلت لكن التوثيق لم يكتمل بعد، اضغط توثيق المحفظة مرة أخرى بعد قليل.");
     });
@@ -2199,6 +2201,7 @@
       btn.disabled = true; btn.textContent = "جارٍ فتح محفظتك للدفع…";
       tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 600,
+        network: "-239",
         messages: [{address: state.ownerWallet, amount: "60000000", payload: commentPayload(state.verificationMemo)}]
       }).then(function(){
         btn.textContent = "جارٍ تأكيد الدفعة والتوثيق…";
