@@ -765,6 +765,7 @@
         <button class="btn-ton-disconnect" id="btnTonDisconnect" type="button" hidden>فصل</button>
       </div>
       <button class="btn-wide" id="btnVerify" type="button"><svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span></button>
+      <p class="no-tap" id="gramNote">ملاحظة: 0.06 GRAM هي نفسها 0.06 TON بعد إعادة تسمية العملة.</p>
       <p class="no-tap" id="verifyNote">في هذا النموذج التوثيق محاكاة فقط، ولا يُطلب أي دفع حقيقي.</p>
     </div>
 
@@ -2198,16 +2199,26 @@
       }
       if(!state.ownerWallet || !state.verificationMemo){ toast("بيانات التوثيق لم تُحمّل بعد، حاول بعد قليل."); return; }
       var btn = this;
-      btn.disabled = true; btn.textContent = "جارٍ فتح محفظتك للدفع…";
-      tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 600,
-        network: "-239",
-        messages: [{address: state.ownerWallet, amount: "60000000", payload: commentPayload(state.verificationMemo)}]
-      }).then(function(){
-        btn.textContent = "جارٍ تأكيد الدفعة والتوثيق…";
-        return submitVerification(connectedWallet, 0);
-      }).catch(function(){
-        toast("لم تتم الدفعة، حاول مرة أخرى.");
+      btn.disabled = true; btn.textContent = "جارٍ التحقق من دفعة سابقة…";
+      apiFetch("/api/verify", "POST", {wallet: connectedWallet, tx_hash: ""}).then(function(d){
+        applyServerState(d.state);
+        toast("تم توثيق محفظتك وربحت مكافأة التوثيق: +1 NIC");
+      }).catch(function(e){
+        if(!e || e.code !== "tx_not_found"){
+          toast((e && e.message) || "تعذّر التحقق من الدفعة، حاول مرة أخرى بعد قليل.");
+          return null;
+        }
+        btn.textContent = "جارٍ فتح محفظتك للدفع…";
+        return tonConnectUI.sendTransaction({
+          validUntil: Math.floor(Date.now() / 1000) + 600,
+          network: "-239",
+          messages: [{address: state.ownerWallet, amount: "60000000", payload: commentPayload(state.verificationMemo)}]
+        }).then(function(){
+          btn.textContent = "جارٍ تأكيد الدفعة والتوثيق…";
+          return submitVerification(connectedWallet, 0);
+        }).catch(function(){
+          toast("لم تتم الدفعة، حاول مرة أخرى.");
+        });
       }).then(function(){
         if(!state.verified){
           btn.disabled = false;
@@ -2334,6 +2345,9 @@
 ["إحالة غير موثقة خلال ساعة واحدة", "unverified referrals within one hour"],
 ["إحالة غير موثقة خلال 24 ساعة", "unverified referrals within 24 hours"],
 ["محفظة موثّقة مربوطة بأكثر من حساب", "Verified wallet linked to more than one account"],
+["ملاحظة: 0.06 GRAM هي نفسها 0.06 TON بعد إعادة تسمية العملة.", "Note: 0.06 GRAM is the same as 0.06 TON after the coin rename."],
+["جارٍ التحقق من دفعة سابقة…", "Checking for a previous payment…"],
+["تعذّر التحقق من الدفعة، حاول مرة أخرى بعد قليل.", "Could not check the payment, please try again shortly."],
 ];
   DICT.sort(function(a,b){ return b[0].length - a[0].length; });
   var lang = "ar";
