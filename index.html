@@ -2197,7 +2197,23 @@
         if(tonConnectUI) tonConnectUI.openModal().catch(function(){});
         return;
       }
-      if(!state.ownerWallet || !state.verificationMemo){ toast("بيانات التوثيق لم تُحمّل بعد، حاول بعد قليل."); return; }
+      if(!state.ownerWallet || !state.verificationMemo){
+        var loadBtn = this;
+        loadBtn.disabled = true; loadBtn.textContent = "جارٍ تحميل بيانات التوثيق…";
+        apiFetch("/api/state").then(function(d){
+          if(d && d.state) applyServerState(d.state);
+          if(state.verified) return;
+          loadBtn.disabled = false;
+          loadBtn.innerHTML = '<svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span>';
+          if(state.ownerWallet && state.verificationMemo){ loadBtn.click(); }
+          else { toast("بيانات التوثيق لم تُحمّل بعد، حاول بعد قليل."); }
+        }).catch(function(e){
+          loadBtn.disabled = false;
+          loadBtn.innerHTML = '<svg><use href="#i-shield"/></svg>توثيق المحفظة · <span class="num ltr">0.06 TON</span>';
+          toast((e && e.message) || "بيانات التوثيق لم تُحمّل بعد، حاول بعد قليل.");
+        });
+        return;
+      }
       var btn = this;
       btn.disabled = true; btn.textContent = "جارٍ التحقق من دفعة سابقة…";
       apiFetch("/api/verify", "POST", {wallet: connectedWallet, tx_hash: ""}).then(function(d){
